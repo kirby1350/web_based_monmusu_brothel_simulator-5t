@@ -48,7 +48,9 @@ export function canPunish(girl: MonstGirl): boolean {
 
 /** 亲自上场惩罚时附在提示词末尾的一句 */
 export function incidentPromptLine(girl: MonstGirl): string {
-  if (girl.incident) return `【惩罚缘由】${girl.name}${girl.incident.text}（${girl.incident.kind}），这是对此的惩罚。`
-  return `【惩罚缘由】${girl.name}没有犯错，是她自己渴望被惩罚。`
+  if (girl.incident) {
+    return `【惩罚缘由】${girl.name}${girl.incident.text}（${girl.incident.kind}），这是馆主对此事的立规与惩戒——叙述与台词中要自然点出这桩祸事（她心虚辩解、委屈认错或嘴硬不服），让责罚师出有名。`
+  }
+  return `【惩罚缘由】${girl.name}并未犯错，而是她骨子里的受虐渴求发作、主动跪求馆主降下责罚——写出她既羞耻又隐秘兴奋的反差。`
 }
 

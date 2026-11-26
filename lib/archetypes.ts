@@ -19,21 +19,21 @@ export interface Archetype {
 }
 
 export const ARCHETYPES: Archetype[] = [
-  { id: 'busty', label: '巨乳名店', desc: '两头牛娘般的大姐姐坐镇，服务房间已是 2 级（1 个 play 槽），衣橱里有女仆装。主题「巨乳」。',
+  { id: 'busty', label: '巨乳名店', desc: '牛娘与犬娘两位丰腴大姐姐坐镇，熏香软榻已升至 2 级（1 个 play 槽），衣橱备有露肩女仆装。主打「巨乳」招牌。',
     gold: 400, serviceRoomLevel: 2, wardrobe: ['maid'], theme: '巨乳', girls: ['千雪', '爱宕'] },
-  { id: 'dungeon', label: '调教馆', desc: '调教室 2 级、自带拘束地牢；两位都还不太听话，得先调教再接客。主题「M 系」。',
+  { id: 'dungeon', label: '暗室调教馆', desc: '调教室 2 级并自带「拘束地牢」；狐娘与猫娘都还带着野性与傲气，须先调教立威再挂牌接客。主打「M 系」。',
     gold: 350, trainingRoomLevel: 2, scenes: ['dungeon'], theme: 'M系', girls: ['赤城', '柴郡'] },
-  { id: 'exotic', label: '异种乐园', desc: '蜘蛛娘与拉米亚，一个用丝、一个用尾；衣橱里有舞娘纱衣。主题「异种」。',
+  { id: 'exotic', label: '异种欢馆', desc: '蜘蛛娘结丝、拉米亚盘尾，非人感拉满的奇艳组合；衣橱备有金铃舞娘纱衣。主打「异种」猎奇客源。',
     gold: 450, wardrobe: ['dancer'], theme: '异种', girls: ['文香', '志希'] },
-  { id: 'balanced', label: '均衡开局', desc: '什么都没有，但 500G 全在手上；第一位姑娘自己创建，第二位三选一。',
+  { id: 'balanced', label: '白手起家', desc: '未置产业、500G 创业本金全握在手；亲手相中第一位招牌姑娘，再从三名候选中挑出搭档。',
     gold: 500, girls: [] },
 ]
 
 export interface Difficulty { id: string; label: string; desc: string; goldMult: number; reputation: number; demand: number }
 export const DIFFICULTIES: Difficulty[] = [
-  { id: 'easy', label: '轻松', desc: '开局金币 ×1.5、声望 10；客人不额外挑剔。', goldMult: 1.5, reputation: 10, demand: 0 },
-  { id: 'normal', label: '标准', desc: '原版平衡。', goldMult: 1, reputation: 0, demand: 0 },
-  { id: 'hard', label: '严苛', desc: '开局金币 ×0.6；每位新客人都更挑剔（满意度 −3）。', goldMult: 0.6, reputation: 0, demand: 3 },
+  { id: 'easy', label: '悠闲', desc: '开局资金 ×1.5、自带 10 点名声；登门客人更好伺候，适合沉浸品读剧情。', goldMult: 1.5, reputation: 10, demand: 0 },
+  { id: 'normal', label: '标准', desc: '收支与口碑均衡的标准经营节奏，一步步把暗巷小馆打造成不夜行宫。', goldMult: 1, reputation: 0, demand: 0 },
+  { id: 'hard', label: '严苛', desc: '开局资金仅 ×0.6；每位客人都眼光毒辣（满意度 −3），商会账期也绝不留情。', goldMult: 0.6, reputation: 0, demand: 3 },
 ]
 export const getArchetype = (id?: string) => ARCHETYPES.find((a) => a.id === id) ?? ARCHETYPES[3]
 export const getDifficulty = (id?: string) => DIFFICULTIES.find((d) => d.id === id) ?? DIFFICULTIES[1]

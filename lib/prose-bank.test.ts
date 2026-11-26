@@ -70,3 +70,14 @@ test('重复句检测：上一段里叙述出现两次以上的短句会被点�
   assert.ok(repeatNote(t).includes('「肥臀猛地夹紧」'))
   assert.equal(repeatNote('一句不重复的话。'), '')
 })
+
+test('否定转折检测、示例避让与计划泄漏剥离（对齐 dungeon-keeper）', async () => {
+  const { negationTurns, repeatNote, pickExemplar } = await import('./prose-bank')
+  const { stripStatsBlock } = await import('./game-engine')
+  const negText = '这不是疼痛，而是酥麻；不是抗拒，是迎合。她红着脸问：「不是吗？」'
+  assert.equal(negationTurns(negText).length, 2)
+  assert.match(repeatNote(negText), /句式校正.*2 次「不是……是……」/)
+  assert.doesNotMatch(pickExemplar(0, '揉捏她的胸部与乳尖'), /胸口/)
+  const leaked = '按照本回合硬性要求，正文 450-650 字，分 6 个叙述段。\nLet us write six paragraphs with stats delta.\n烛光摇曳，她红着耳根迎了上来。\n<!--STATS:{"girls":{"千雪":{"pleasure":4,"stamina":-3}},"satisfaction":8}-->'
+  assert.equal(stripStatsBlock(leaked), '烛光摇曳，她红着耳根迎了上来。')
+})

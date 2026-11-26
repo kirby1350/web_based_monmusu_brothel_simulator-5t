@@ -79,6 +79,13 @@ test('6. 图片标签：换装替换服装 tag、加状态 tag、质量词保底
   const capped = contextImageTags(many, { exhausted: true }).split(', ')
   assert.equal(capped.length, 40); assert.equal(capped[39], 'masterpiece')
   assert.equal(contextImageTags(fxGirl()), fxGirl().imageTags)
+  // P3：步骤战损/半褪自适应与泌乳门控
+  const step0 = contextImageTags(fxGirl(), { stepIndex: 0, band: '从容' })
+  assert.ok(step0.includes('light blush') && !step0.includes('ahegao') && !step0.includes('lactation'))
+  const climaxTags = contextImageTags(fxGirl(), { outfit: 'maid', stockings: 'black', stepIndex: 3, band: '高潮' })
+  assert.ok(climaxTags.includes('open clothes') && climaxTags.includes('torn legwear') && climaxTags.includes('ahegao') && !climaxTags.includes('lactation'))
+  const cowClimax = contextImageTags(fxGirl({ race: '牛娘' }), { stepIndex: 3, band: '高潮' })
+  assert.ok(cowClimax.includes('lactation') && cowClimax.includes('breast milk'))
 })
 
 test('2/7/8. 调教上下文、馆内近况、建议提示词与种族表', () => {

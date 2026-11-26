@@ -3,12 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/build-portraits-manifest.cjs",
     "dev": "next dev",
+    "prebuild": "node scripts/build-portraits-manifest.cjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
     "test": "tsx --test lib/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "portraits": "node scripts/portrait-toolbox.cjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",

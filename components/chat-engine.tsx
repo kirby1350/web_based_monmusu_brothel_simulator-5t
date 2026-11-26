@@ -3,6 +3,7 @@
 import { needsTrailerRescue, rescueTrailer } from '@/lib/trailer-rescue'
 import { trimHistory, withTurnSuffix } from '@/lib/prompt-context'
 import { STREAM_TIMEOUT_MS } from '@/lib/prose-bank'
+import { checkReply, pickBetter, retryNote, withRetryNote } from '@/lib/prose-guard'
 
 import {
   useState,
@@ -53,6 +54,40 @@ interface ChatEngineProps {
   turnSuffix?: string
   /** 给了就在回复漏写 STATS/ACTIONS 时补救一次（同一 /api/chat 格式），名字用来拼补救请求与默认块 */
   trailerNames?: string[]
+  /** 当前步骤索引（供重油质检护栏判定目标篇幅档） */
+  guardStepIndex?: number | null
+}
+
+const QUOTE_SPLIT_RE = /([「『“][^」』”\n]*[」』”])/g
+
+/** 将助手长文按自然段拆分，并对「……」/“……”角色台词做暖粉高亮，大幅降低重油长文阅读疲劳 */
+function FormattedAssistantProse({ text, streamingCursor }: { text: string; streamingCursor?: boolean }) {
+  const paras = text.split(/\n{2,}|\n/).map((p) => p.trim()).filter(Boolean)
+  if (paras.length === 0) {
+    return streamingCursor ? <span className="inline-block w-1 h-4 bg-primary/70 animate-pulse align-middle" /> : null
+  }
+  return (
+    <div className="space-y-2.5 prose-novel text-[14.5px] text-foreground/92">
+      {paras.map((p, idx) => {
+        const parts = p.split(QUOTE_SPLIT_RE)
+        const isLast = idx === paras.length - 1
+        return (
+          <p key={idx} className="leading-[1.85] break-words">
+            {parts.map((seg, j) =>
+              j % 2 === 1 ? (
+                <span key={j} className="dialogue-quote">{seg}</span>
+              ) : (
+                <span key={j}>{seg}</span>
+              ),
+            )}
+            {isLast && streamingCursor && (
+              <span className="inline-block w-1 h-4 bg-primary/70 animate-pulse ml-0.5 align-middle" />
+            )}
+          </p>
+        )
+      })}
+    </div>
+  )
 }
 
 export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
@@ -73,6 +108,7 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
       onRememberUser,
       turnSuffix,
       trailerNames,
+      guardStepIndex = null,
     },
     ref
   ) {
@@ -113,45 +149,77 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
           const apiKey =
             provider === 'grok' ? settings.grokApiKey : settings.chatApiKey
 
-          const res = await fetch('/api/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              messages: [
-                { role: 'system', content: systemPrompt },
-                // 只改发送内容：旧回复去掉隐藏数据块、保留最近 6 轮（界面与存档里的历史不变）
-                ...withTurnSuffix(trimHistory(next, 6, recap), turnSuffix).map(({ role, content }) => ({ role, content })),
-              ],
-              model: settings.chatModel,
-              apiKey,
-              stream: true,
-            }),
-          })
+          const baseReqMessages = [
+            { role: 'system', content: systemPrompt },
+            // 只改发送内容：旧回复去掉隐藏数据块、保留最近 6 轮（界面与存档里的历史不变）
+            ...withTurnSuffix(trimHistory(next, 6, recap), turnSuffix).map(({ role, content }) => ({ role, content })),
+          ]
 
-          if (!res.ok || !res.body) {
-            throw new Error(`HTTP ${res.status}`)
+          const runOnce = async (reqMessages: { role: string; content: string }[]): Promise<string> => {
+            const res = await fetch('/api/chat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({
+                messages: reqMessages,
+                model: settings.chatModel,
+                apiKey,
+                stream: true,
+              }),
+            })
+            if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+            let acc = ''
+            await streamChatDeltas(res, (delta) => {
+              acc += delta
+              full = acc
+              const cleanFull = stripStatsBlock(acc)
+              setStreamingText(cleanFull)
+              onAssistantReply?.(cleanFull)
+            })
+            if (acc && trailerNames?.length && needsTrailerRescue(acc)) {
+              // 漏了数据块：用同一接口、同一请求格式再问一次，只要两行；失败就填默认块
+              acc = (await rescueTrailer(acc, trailerNames, async (msgs) => {
+                const r = await fetch('/api/chat', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  signal: controller.signal,
+                  body: JSON.stringify({ messages: msgs, model: settings.chatModel, apiKey, stream: false }),
+                })
+                if (!r.ok) return ''
+                return String((await r.json()).content ?? '')
+              })).text
+              full = acc
+            }
+            return acc
           }
 
-          await streamChatDeltas(res, (delta) => {
-            full += delta
-            const cleanFull = stripStatsBlock(full)
-            setStreamingText(cleanFull)
-            onAssistantReply?.(cleanFull)
-          })
+          full = await runOnce(baseReqMessages)
 
-          if (full && trailerNames?.length && needsTrailerRescue(full)) {
-            // 漏了数据块：用同一接口、同一请求格式再问一次，只要两行；失败就填默认块
-            full = (await rescueTrailer(full, trailerNames, async (msgs) => {
-              const r = await fetch('/api/chat', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                signal: controller.signal,
-                body: JSON.stringify({ messages: msgs, model: settings.chatModel, apiKey, stream: false }),
-              })
-              if (!r.ok) return ''
-              return String((await r.json()).content ?? '')
-            })).text
+          // 重油质检护栏：开启 proseGuard 且首版出现明显越界（clear 非空）时，自动附校正提示重试 1 次并择优保留
+          const useGuard = settings.proseStyle === 'dense' && settings.proseGuard !== false && !!trailerNames?.length && !opts?.hidden
+          if (full && useGuard) {
+            const spec = { dense: true, stepIndex: guardStepIndex, expectTrailer: true }
+            const firstCheck = checkReply(full, spec)
+            if (firstCheck.clear.length > 0) {
+              const firstCandidate = { text: full, check: firstCheck, usable: stripStatsBlock(full).trim().length > 0 }
+              try {
+                const retryMsgs = withRetryNote(baseReqMessages, retryNote(firstCheck, spec))
+                const retryText = await runOnce(retryMsgs)
+                if (retryText) {
+                  const secondCheck = checkReply(retryText, spec)
+                  const best = pickBetter(firstCandidate, {
+                    text: retryText,
+                    check: secondCheck,
+                    usable: stripStatsBlock(retryText).trim().length > 0,
+                  })
+                  full = best.text
+                  setStreamingText(stripStatsBlock(full))
+                }
+              } catch {
+                // 重试超时或网络抖动时静默回退首版，绝不丢掉已有正文
+                full = firstCandidate.text
+              }
+            }
           }
 
           if (full) {
@@ -201,7 +269,7 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
           abortRef.current = null
         }
       },
-      [messages, streaming, systemPrompt, recap, turnSuffix, settings, onMessagesChange, onAssistantReply, onStreamComplete]
+      [messages, streaming, systemPrompt, recap, turnSuffix, trailerNames, guardStepIndex, settings, onMessagesChange, onAssistantReply, onStreamComplete, onRawStreamComplete]
     )
 
     useImperativeHandle(ref, () => ({ sendMessage, isBusy: () => streaming }))
@@ -248,12 +316,35 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
                     )}
                   </p>
                 )}
-                <p className="whitespace-pre-wrap text-foreground/90">
-                  {msg.role === 'assistant' ? stripStatsBlock(msg.content) : msg.content}
-                  {msg.role === 'assistant' && streaming && i === allMessages.filter((m) => m.role !== 'system').length - 1 && (
-                    <span className="inline-block w-1 h-4 bg-primary/70 animate-pulse ml-0.5 align-middle" />
-                  )}
-                </p>
+                {msg.role === 'assistant' ? (
+                  <>
+                    <FormattedAssistantProse
+                      text={stripStatsBlock(msg.content)}
+                      streamingCursor={streaming && i === allMessages.filter((m) => m.role !== 'system').length - 1}
+                    />
+                    {msg.badges && msg.badges.length > 0 && (
+                      <div className="mt-2.5 pt-2 border-t border-border/40 flex flex-wrap gap-1.5" data-testid="turn-feedback-badges">
+                        {msg.badges.map((b, bi) => (
+                          <span
+                            key={bi}
+                            className={cn(
+                              'rounded-full px-2 py-0.5 text-[10px] tabular-nums border',
+                              b.includes('高潮') || b.includes('绝顶')
+                                ? 'border-rose-400/50 bg-rose-500/15 text-rose-200 font-semibold'
+                                : b.includes('+')
+                                  ? 'border-amber-400/35 bg-amber-500/10 text-amber-200'
+                                  : 'border-border bg-secondary/50 text-muted-foreground',
+                            )}
+                          >
+                            {b}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="whitespace-pre-wrap text-foreground/90">{msg.content}</p>
+                )}
               </div>
             ))}
           {allMessages.filter((m) => m.role !== 'system').length === 0 && (

@@ -7,10 +7,10 @@ export interface GenerateImageResult {
 }
 
 const POLL_INTERVAL = 2000
-const MAX_POLLS = 30
+const MAX_POLLS = 60
 
 /**
- * 通过 PixAI API 生成图片并等待结果
+ * 通过 PixAI API 生成图片并等待结果（自动兼容 v1 与 Tsubaki.3 DiT v2）
  */
 async function generatePixAI(
   tags: string,
@@ -25,8 +25,7 @@ async function generatePixAI(
   const res = await fetch('/api/image/generate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    // route expects "prompts" not "prompt"
-    body: JSON.stringify({ prompts: fullTags, modelId, apiKey: settings.pixaiApiKey }),
+    body: JSON.stringify({ prompts: fullTags, modelId, aspectRatio: '2:3', apiKey: settings.pixaiApiKey }),
   })
 
   if (!res.ok) {
@@ -35,8 +34,8 @@ async function generatePixAI(
   }
 
   const createData = await res.json()
-  // PixAI returns { id: "...", status: "waiting", outputs: { mediaUrls: [] } }
   const taskId = createData?.id
+  const useV2 = createData?.apiVersion === 'v2' || modelId === '2024383379556065549'
 
   if (!taskId) {
     return { url: '', error: `无法获取 taskId，响应: ${JSON.stringify(createData)}` }
@@ -44,18 +43,17 @@ async function generatePixAI(
 
   for (let i = 0; i < MAX_POLLS; i++) {
     await new Promise((r) => setTimeout(r, POLL_INTERVAL))
-    const pollRes = await fetch(`/api/image/task/${taskId}`, {
+    const pollRes = await fetch(`/api/image/task/${taskId}${useV2 ? '?v=2' : ''}`, {
       headers: { 'x-pixai-key': settings.pixaiApiKey },
     })
     if (!pollRes.ok) continue
     const data = await pollRes.json()
-    // PixAI poll: { status: "completed", outputs: { mediaUrls: ["https://..."] } }
     const status = data?.status
     const url = data?.outputs?.mediaUrls?.[0]
     if (status === 'completed' && url) {
       return { url }
     }
-    if (status === 'failed') {
+    if (status === 'failed' || status === 'cancelled') {
       return { url: '', error: 'Task failed' }
     }
   }

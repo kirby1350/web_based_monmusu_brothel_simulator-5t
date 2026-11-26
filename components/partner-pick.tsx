@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import type { MonstGirl } from '@/lib/types'
 import type { PartnerOption } from '@/lib/starting-roster'
-import { PortraitImg } from '@/components/portrait-img'
+import { StatePortrait } from '@/components/state-portrait'
 import { StatBar } from '@/components/stat-bar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -25,7 +25,7 @@ export function PartnerPick({ first, options, onDone }: { first: MonstGirl; opti
           className={cn('w-full text-left rounded-xl border bg-card p-2.5 flex gap-3 transition-colors select-none [&_*]:pointer-events-none',
             sel === idx ? 'border-amber-400/70 bg-amber-400/5' : 'border-border hover:border-primary/50')}>
           <div className="w-[72px] h-24 shrink-0 rounded-lg overflow-hidden border border-border bg-muted/30">
-            {girl.imageUrl && <PortraitImg url={girl.imageUrl} size="sm" sizes="72px" alt={girl.name} className="w-full h-full object-cover object-top" />}
+            <StatePortrait girl={girl} className="w-full h-full" />
           </div>
           <div className="flex-1 min-w-0 space-y-1">
             <div className="flex items-center gap-1.5">

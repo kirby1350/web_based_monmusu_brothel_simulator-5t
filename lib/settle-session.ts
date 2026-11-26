@@ -8,9 +8,11 @@ import type { TrainingResult } from './resolve-training'
 import { applyReputationDelta, calcServiceReward, MAX_ACTIONS_PER_DAY } from './game-engine'
 import { LIVE_SERVICE_STAMINA_LONG, LIVE_SERVICE_STAMINA_SHORT, MAX_STAMINA } from './catalog'
 import { sceneRiskIncident } from './scenes'
-import { recordService, recordTraining } from './girl-memory'
+import { recordService, recordTraining, addEvent } from './girl-memory'
 import { growProficiency, SERVICE_PROF_CAP, type ProfChange, type Proficiency } from './proficiency'
 import { PARTNER_PROF_MULT } from './multi-service'
+import { isContractFulfilled } from './house-events'
+import { VIP_BANQUET_BONUS_GOLD, VIP_BANQUET_BONUS_REP } from './milestones'
 
 /** 预览：收入区间（亲自上场最差到最好的大致范围）与体力 */
 export function previewService(input: Omit<ServiceInput, 'skip'> & { partners?: import('./types').MonstGirl[] }) {
@@ -30,6 +32,10 @@ export interface SettleInfo {
   /** 本场「不满」后新记的接客失败事件 */
   incident?: import('./types').Incident
   reward: number
+  /** 达成常客专属指名契约时的额外赏金说明 */
+  contractFulfilled?: boolean
+  /** 双周大贵族包场夜达成极乐时的额外封赏 */
+  vipBanquetBonus?: boolean
   tierLabel: string
   /** 熟练度实际变化 */
   profChanges?: ProfChange[]
@@ -40,27 +46,50 @@ export interface SettleInfo {
   staminaAfter: number
 }
 
-/** 把一场接客写进存档：金币、体力、好感、行动、出场、客人离池、声望、回头客 */
+/** 把一场接客写进存档：金币、体力、好感、行动、出场、客人离池、声望、回头客、指名契约 */
 export function applyServiceToSave(
-  save: GameSave, girlId: string, guest: Guest, result: ServiceResult, rng: () => number = Math.random,
+  save: GameSave,
+  girlId: string,
+  guest: Guest,
+  result: ServiceResult,
+  rng: () => number = Math.random,
+  sessionUsed?: { outfit?: import('./types').OutfitId; playIds?: string[] },
 ): { save: GameSave; info: SettleInfo } {
   const girl = save.girls.find((g) => g.id === girlId)
   if (!girl) throw new Error('girl not found')
   const before = girl.stamina ?? MAX_STAMINA
   const after = Math.max(0, before - result.staminaCost)
   const tier = result.tier
+  const contractOk = isContractFulfilled(guest, girl, result.satisfaction, {
+    outfit: sessionUsed?.outfit,
+    playIds: sessionUsed?.playIds ?? result.plays.map((p) => p.id),
+  })
+  const vipEcstatic = !!guest.isVipBanquet && tier.key === 'ecstatic'
+  const finalReward = (contractOk ? Math.round(result.reward * (guest.contract?.bonusMult ?? 1.5)) : result.reward)
+    + (vipEcstatic ? VIP_BANQUET_BONUS_GOLD : 0)
+  const rawRepDelta = tier.reputationDelta + (contractOk ? 2 : 0) + (vipEcstatic ? VIP_BANQUET_BONUS_REP : 0)
   const becameRegular = rng() < tier.regularChance
   let regulars = save.regulars ?? []
-  if (becameRegular) {
+  if (becameRegular || (guest.visits ?? 0) > 0) {
     const existing = regulars.find((r) => r.id === guest.id)
-    const regular: Guest = { ...guest, satisfaction: result.satisfaction, visits: (guest.visits ?? 0) + 1, memories: existing?.memories ?? guest.memories }
-    regulars = [regular, ...regulars.filter((r) => r.id !== guest.id)].slice(0, 20)
+    if (becameRegular || existing) {
+      // 回池时清除单次契约，下次登门重新判定
+      const { contract: _drop, ...cleanGuest } = guest
+      void _drop
+      const regular: Guest = {
+        ...cleanGuest,
+        satisfaction: Math.max(existing?.satisfaction ?? 0, result.satisfaction),
+        visits: (guest.visits ?? existing?.visits ?? 0) + 1,
+        memories: existing?.memories ?? guest.memories,
+      }
+      regulars = [regular, ...regulars.filter((r) => r.id !== guest.id)].slice(0, 20)
+    }
   }
   const appeared = save.appearedToday ?? []
   const incident = serviceFailIncident(girl, guest, tier.key, save.currentDay, rng)
   const grown = growProficiency(girl, result.profGains ?? {}, SERVICE_PROF_CAP)
   const pNames = save.girls.filter((g) => (result.partnerStamina ?? {})[g.id] !== undefined).map((g) => g.name)
-  const logged = logService(save, { girl: [girl.name, ...pNames].join('+'), guest: guest.name, tier: tier.label, sat: result.satisfaction, pay: result.reward, regular: becameRegular, rep: applyReputationDelta(save.player.reputation, tier.reputationDelta) - (save.player.reputation ?? 0) })
+  const logged = logService(save, { girl: [girl.name, ...pNames].join('+'), guest: guest.name, tier: tier.label, sat: result.satisfaction, pay: finalReward, regular: becameRegular, rep: applyReputationDelta(save.player.reputation, rawRepDelta) - (save.player.reputation ?? 0) })
   // 多人服务：协同按各自体力扣、记一笔接客记忆、熟练度拿一半、好感同主位、记出场
   const partnerIds = Object.keys(result.partnerStamina ?? {})
   const halfGains = Object.fromEntries(Object.entries(result.profGains ?? {}).map(([k, v]) => [k, Math.round((v as number) * PARTNER_PROF_MULT)])) as Proficiency
@@ -69,31 +98,43 @@ export function applyServiceToSave(
     const st = Math.max(0, (g.stamina ?? MAX_STAMINA) - cost)
     const pg = growProficiency(g, halfGains, SERVICE_PROF_CAP)
     return {
-      ...recordService(g, guest, { tier: tier.label, sat: result.satisfaction, reward: result.reward }, save.currentDay),
+      ...recordService(g, guest, { tier: tier.label, sat: result.satisfaction, reward: finalReward }, save.currentDay),
       proficiency: pg.girl.proficiency, inclination: pg.girl.inclination,
       stamina: st, exhausted: st === 0 ? true : g.exhausted,
       affection: Math.min(100, g.affection + result.affectionDelta),
     }
   }
   const appearedAll = [girlId, ...partnerIds].reduce((acc, id) => acc.includes(id) ? acc : [...acc, id], appeared)
+  const nextTitles = vipEcstatic && !(save.player.titles ?? []).includes('夜宴宠臣')
+    ? [...(save.player.titles ?? []), '夜宴宠臣']
+    : save.player.titles
   return {
-    info: { profChanges: grown.changes, becameTwoSided: grown.becameTwoSided, incident: incident ?? undefined, reward: result.reward, tierLabel: tier.label, reputationDelta: tier.reputationDelta, becameRegular, staminaBefore: before, staminaAfter: after },
+    info: { profChanges: grown.changes, becameTwoSided: grown.becameTwoSided, incident: incident ?? undefined, reward: finalReward, ...(contractOk ? { contractFulfilled: true } : {}), ...(vipEcstatic ? { vipBanquetBonus: true } : {}), tierLabel: tier.label, reputationDelta: rawRepDelta, becameRegular, staminaBefore: before, staminaAfter: after },
     save: {
       ...logged,
       player: {
         ...save.player,
-        gold: save.player.gold + result.reward,
+        gold: save.player.gold + finalReward,
         day: save.currentDay,
-        reputation: applyReputationDelta(save.player.reputation, tier.reputationDelta),
+        reputation: applyReputationDelta(save.player.reputation, rawRepDelta),
+        ...(nextTitles ? { titles: nextTitles } : {}),
       },
-      girls: save.girls.map((g) => partnerIds.includes(g.id) ? partnerAfter(g) : g.id !== girlId ? g : {
-        ...recordService(g, guest, { tier: tier.label, sat: result.satisfaction, reward: result.reward }, save.currentDay),
-        proficiency: grown.girl.proficiency,
-        inclination: grown.girl.inclination,
-        stamina: after,
-        exhausted: after === 0 ? true : g.exhausted,
-        affection: Math.min(100, g.affection + result.affectionDelta),
-        ...(incident ? { incident } : {}),
+      girls: save.girls.map((g) => {
+        if (partnerIds.includes(g.id)) return partnerAfter(g)
+        if (g.id !== girlId) return g
+        let mainAfter: import('./types').MonstGirl = {
+          ...recordService(g, guest, { tier: tier.label, sat: result.satisfaction, reward: finalReward }, save.currentDay),
+          proficiency: grown.girl.proficiency,
+          inclination: grown.girl.inclination,
+          stamina: after,
+          exhausted: after === 0 ? true : g.exhausted,
+          affection: Math.min(100, g.affection + result.affectionDelta + (contractOk ? 1 : 0)),
+          ...(incident ? { incident } : {}),
+        }
+        if (contractOk) {
+          mainAfter = addEvent(mainAfter, { day: save.currentDay, kind: 'service', text: `完美达成了熟客${guest.name}的专属指名契约`, w: 2, guestId: guest.id })
+        }
+        return mainAfter
       }),
       actionsUsedToday: Math.min(MAX_ACTIONS_PER_DAY, (save.actionsUsedToday ?? 0) + 1),
       appearedToday: appearedAll,

@@ -19,3 +19,5 @@ node_modules/
 *.tsbuildinfo
 next-env.d.ts
 pnpm-workspace.yaml
+public/portraits/**/.toolbox-meta.json
+public/portraits/**/.tmp-*

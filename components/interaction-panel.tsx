@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { StatBar } from '@/components/stat-bar'
 import { ImageDisplay } from '@/components/image-display'
+import { StatePortrait } from '@/components/state-portrait'
+import { portraitSlug } from '@/lib/portraits'
 import { ChatEngine } from '@/components/chat-engine'
 import { lengthReminder } from '@/lib/prompt-context'
 import { buildInteractionSystemPrompt, buildOpeningDialoguePrompt } from '@/lib/prompt-builder'
@@ -113,15 +115,21 @@ export function InteractionPanel({ girl, player, settings, onClose, onGirlUpdate
         {!started ? (
           <div className="flex flex-col sm:flex-row flex-1 min-h-0 overflow-hidden">
             {/* Left: portrait */}
-            <div className="w-full sm:w-44 shrink-0 p-3 border-b sm:border-b-0 sm:border-r border-border">
-              <ImageDisplay
-                tags={girl.imageTags}
-                settings={settings}
-                cachedUrl={imageUrl}
-                onUrlCached={(url) => { setImageUrl(url); onGirlUpdated({ ...girl, imageUrl: url }) }}
-                alt={girl.name}
-                className="w-full"
-              />
+            <div className="w-full sm:w-48 shrink-0 p-3 border-b sm:border-b-0 sm:border-r border-border">
+              {portraitSlug(girl) ? (
+                <div className="w-full aspect-[2/3] rounded-lg overflow-hidden border border-border">
+                  <StatePortrait girl={girl} stateOpts={{ day }} className="w-full h-full" />
+                </div>
+              ) : (
+                <ImageDisplay
+                  tags={girl.imageTags}
+                  settings={settings}
+                  cachedUrl={imageUrl}
+                  onUrlCached={(url) => { setImageUrl(url); onGirlUpdated({ ...girl, imageUrl: url }) }}
+                  alt={girl.name}
+                  className="w-full"
+                />
+              )}
             </div>
             {/* Right: stats, personality, backstory, start button */}
             <div className="flex-1 p-5 flex flex-col gap-4 justify-between min-h-0 overflow-y-auto">
@@ -157,15 +165,21 @@ export function InteractionPanel({ girl, player, settings, onClose, onGirlUpdate
           /* Active interaction screen */
           <div className="flex flex-1 min-h-0">
             {/* Sidebar: image + stats */}
-            <div className="w-44 border-r border-border p-3 space-y-3 flex-shrink-0 overflow-y-auto">
-              <ImageDisplay
-                tags={girl.imageTags}
-                settings={settings}
-                cachedUrl={imageUrl}
-                onUrlCached={(url) => { setImageUrl(url); onGirlUpdated({ ...girl, imageUrl: url }) }}
-                alt={girl.name}
-                className="w-full"
-              />
+            <div className="w-48 border-r border-border p-3 space-y-3 flex-shrink-0 overflow-y-auto">
+              {portraitSlug(girl) ? (
+                <div className="w-full aspect-[2/3] rounded-lg overflow-hidden border border-border">
+                  <StatePortrait girl={girl} stateOpts={{ day }} className="w-full h-full" />
+                </div>
+              ) : (
+                <ImageDisplay
+                  tags={girl.imageTags}
+                  settings={settings}
+                  cachedUrl={imageUrl}
+                  onUrlCached={(url) => { setImageUrl(url); onGirlUpdated({ ...girl, imageUrl: url }) }}
+                  alt={girl.name}
+                  className="w-full"
+                />
+              )}
               <div className="space-y-1.5">
                 <StatBar label="好感度" value={girl.affection} color="pink" size="sm" />
                 <StatBar label="服从度" value={girl.obedience} color="blue" size="sm" />

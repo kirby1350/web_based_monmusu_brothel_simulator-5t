@@ -269,6 +269,8 @@ export function resolveService(input: ServiceInput): ServiceResult {
   // 黑暗精灵「夜习」：当天第 2、3 场额外满意度 +5
   let satisfactionBonus = girl.race === '黑暗精灵' && (input.sessionIndexToday ?? 0) >= 1 ? 5 : 0
   if (satisfactionBonus) raceNotes.push('夜习：满意度 +5')
+  // 本馆头牌：出场声势 +4（加冕后生效）
+  if (girl.isHeadliner) { satisfactionBonus += 4; raceNotes.push('本馆头牌：出场声势 +4') }
   // 技能档对口加成：迎客·待客、前戏·手技、正戏·主类型
   const sk = skillRankBonus(girl, main)
   if (sk.total) { satisfactionBonus += sk.total; raceNotes.push(...sk.notes) }
@@ -325,6 +327,7 @@ export function resolveService(input: ServiceInput): ServiceResult {
   addGain(main, SERVICE_PROF_MAIN); addGain('待客', SERVICE_PROF_SIDE); addGain('手技', SERVICE_PROF_SIDE)
   for (const p of plays) { const d = PLAYS.find((x) => x.id === p.id); if (d && d.source !== 'race') addGain(d.source as keyof Proficiency, SERVICE_PROF_SIDE) }
 
+  const fullOutfitName = `${OUTFITS.find((o) => o.id === outfit)?.name ?? '常服'}${stockings !== 'none' ? '+' + (STOCKINGS.find((x) => x.id === stockings)?.name ?? '') : ''}`
   return {
     profGains,
     canSkip: canSkipService(girl),
@@ -332,10 +335,16 @@ export function resolveService(input: ServiceInput): ServiceResult {
     satisfaction, tier, reward, staminaCost,
     staminaExtra, staminaMult, staminaRefund, satisfactionBonus, matchBonus, matchPotential, matchParts, raceNotes,
     affectionDelta: 1,
-    summary: buildServiceSummary(girl.name, guest.name, tier.key, plays.length),
+    summary: buildServiceSummary(girl.name, guest.name, tier.key, plays.length, undefined, {
+      mainSkill: main,
+      outfitName: fullOutfitName !== '常服' ? fullOutfitName : undefined,
+      outfitMatched,
+      playNames: plays.map((p) => p.name),
+      personality: `${girl.personality} ${girl.personalityTags}`,
+    }),
     memoryDetail: serviceDetailLine(girl.name, guest.name, {
       satisfaction, tierLabel: tier.label, outfitMatched, plays: plays.map((p) => p.name), steps,
-      outfitName: `${OUTFITS.find((o) => o.id === outfit)?.name ?? '常服'}${stockings !== 'none' ? '+' + (STOCKINGS.find((x) => x.id === stockings)?.name ?? '') : ''}`,
+      outfitName: fullOutfitName,
     }),
   }
 }
@@ -353,18 +362,98 @@ export function serviceReward(guest: Guest, girl: MonstGirl, satisfaction: numbe
 }
 
 const SUMMARY_TEMPLATES: Record<SatisfactionTier['key'], string> = {
-  unsatisfied: '{g}照着流程走完了，{c}却始终提不起兴致，结账时脸色不太好看。',
-  normal: '{g}按部就班地招待了{c}，一切都还算顺当，{c}付了钱便离开了。',
-  satisfied: '{g}把{c}伺候得服服帖帖，{c}临走前还回头多看了她一眼。',
-  ecstatic: '{g}让{c}彻底沉溺其中，{c}一边结账一边念叨着下次还要来。',
+  unsatisfied: '{g}勉强照着规矩走完了流程，{c}却始终未能尽兴，结账时沉着脸拂袖而去。',
+  normal: '{g}按部就班地款待了{c}，房中烛火温吞，{c}纾解之后留下钱袋便离开了。',
+  satisfied: '{g}将{c}服侍得通体舒泰、呼吸滚烫，{c}穿衣临走前还食髓知味地回头多看了她两眼。',
+  ecstatic: '{g}把{c}迷得神魂颠倒、几乎软在榻上起不来身，{c}摸着瘪下去的钱袋直念叨改日还要点她的牌。',
+}
+
+const MAIN_SKILL_VIGNETTE: Record<'口侍' | '胸侍' | '身侍', Record<SatisfactionTier['key'], string>> = {
+  口侍: {
+    unsatisfied: '唇舌侍奉还有些生涩，没能挠到{c}最痒处',
+    normal: '温软唇舌含弄得中规中矩，替{c}顺当泄了一回火',
+    satisfied: '湿热檀口与灵巧舌尖一寸寸吞吐吮吸，哄得{c}按着她的发顶低喘连连',
+    ecstatic: '深喉吞吐与涎丝缠绕配合得天衣无缝，直把{c}榨得头皮发麻、腿根发颤',
+  },
+  胸侍: {
+    unsatisfied: '胸前夹弄的力道略显拘谨，{c}多少有些意犹未尽',
+    normal: '温香软玉裹着热油推磨起伏，让{c}享了一回实打实的艳福',
+    satisfied: '沉甸甸的雪腻乳肉将火热紧紧埋没，每一次耸肩挤压都引得{c}闷哼失守',
+    ecstatic: '滚烫乳浪混着香汗上下吞没，连乳尖剐蹭都恰到好处，把{c}伺候得魂儿都飘了',
+  },
+  身侍: {
+    unsatisfied: '榻上起伏配合得不够合拍，{c}到最后也没尽兴',
+    normal: '锦被翻浪间规规矩矩地承欢到底，{c}舒了口气便穿衣起身',
+    satisfied: '腰肢滚烫贴合、深处软肉层层绞紧，撞得床帷轻晃，让{c}畅快淋漓地尽了兴',
+    ecstatic: '痴缠交合间腰臀起落如潮，温热紧致处死死挽留，把{c}榨得连骨头缝都酥透了',
+  },
 }
 
 export interface SummaryDetail { satisfaction?: number; tierLabel?: string; outfitName?: string; outfitMatched?: boolean; plays?: string[]; steps?: Pick<StepResult, 'label' | 'score'>[] }
+export interface SummaryNarrativeCtx {
+  mainSkill?: ServingSkill
+  outfitName?: string
+  outfitMatched?: boolean
+  playNames?: string[]
+  personality?: string
+}
 
-export function buildServiceSummary(girlName: string, guestName: string, tierKey: SatisfactionTier['key'], playCount: number, detail?: SummaryDetail): string {
-  const base = SUMMARY_TEMPLATES[tierKey].replaceAll('{g}', girlName).replaceAll('{c}', guestName)
-  const text = playCount > 0 ? `${base}本场追加了 ${playCount} 个花样。` : base
+export function buildServiceSummary(
+  girlName: string,
+  guestName: string,
+  tierKey: SatisfactionTier['key'],
+  playCount: number,
+  detail?: SummaryDetail,
+  ctx?: SummaryNarrativeCtx,
+): string {
+  let text: string
+  if (ctx?.mainSkill && (ctx.mainSkill === '口侍' || ctx.mainSkill === '胸侍' || ctx.mainSkill === '身侍')) {
+    const outfitClause = ctx.outfitName
+      ? `${girlName}换上一身「${ctx.outfitName}」${ctx.outfitMatched ? '，刚掀帘便正中下怀；' : '迎上前去；'}`
+      : `${girlName}在暖灯摇曳的厢房里迎入${guestName}，`
+    const mainClause = MAIN_SKILL_VIGNETTE[ctx.mainSkill][tierKey].replaceAll('{c}', guestName)
+    const playClause = ctx.playNames?.length
+      ? `席间又穿插了「${ctx.playNames.join('」「')}」助兴，`
+      : playCount > 0 ? `席间追加了 ${playCount} 记花样，` : '，'
+    const tail = tierKey === 'ecstatic'
+      ? `结账时${guestName}脚步发飘，连声追问下次几时还能见她。`
+      : tierKey === 'satisfied'
+        ? `临别时${guestName}神清气爽，意犹未尽地捏了捏钱袋。`
+        : tierKey === 'normal'
+          ? `一晌温存平顺落幕，${guestName}整好衣襟满意离馆。`
+          : `收场时气氛略显冷淡，${guestName}皱着眉匆匆结账走了。`
+    text = `${outfitClause}${mainClause}${playClause}${tail}`
+  } else {
+    const base = SUMMARY_TEMPLATES[tierKey].replaceAll('{g}', girlName).replaceAll('{c}', guestName)
+    text = playCount > 0 ? `${base}本场追加了 ${playCount} 个花样。` : base
+  }
   return detail ? `${text}\n${serviceDetailLine(girlName, guestName, detail)}` : text
+}
+
+/** 常客关系记忆的本地兜底文案（对话 API 未连通时按评价档与人设生成，避免「是个普通的客人」） */
+export function localRegularImpressions(girl: MonstGirl, guest: Guest, satisfaction: number): { guestAboutGirl: string; girlAboutGuest: string } {
+  const guestAboutGirl = satisfaction >= 85
+    ? `${girl.name}简直是尤物，那一身滋味叫人睡梦里都惦记。`
+    : satisfaction >= 70
+      ? `${girl.name}手艺与身段都合胃口，下次来还点她的牌。`
+      : satisfaction >= 45
+        ? `${girl.name}模样不差，只是火候还差那么一点意思。`
+        : `${girl.name}这回实在不够尽兴，改天看看她有没有长进。`
+  const p = `${girl.personality} ${girl.personalityTags}`
+  const trait = guest.personality || guest.traits?.[0] || '常来捧场'
+  let girlAboutGuest: string
+  if (/母性|包容|温柔|宠溺|motherly/i.test(p)) {
+    girlAboutGuest = satisfaction >= 70 ? `${guest.name}嘴上${trait}，倒在怀里时却像个贪恋温存的孩子。` : `${guest.name}性子${trait}，下次再耐心哄哄他吧。`
+  } else if (/病娇|独占|嫉妒|scheming|monopolizing/i.test(p)) {
+    girlAboutGuest = `${guest.name}出手还算爽快……只要是为了馆主，再陪他演几场也无妨。`
+  } else if (/高傲|傲娇|自尊|女王|tsundere/i.test(p)) {
+    girlAboutGuest = satisfaction >= 70 ? `哼，${guest.name}那副沉迷的模样还算识货。` : `${guest.name}挑三拣四的，下次非叫他服软不可。`
+  } else if (/害羞|内向|书卷|胆小|shy/i.test(p)) {
+    girlAboutGuest = satisfaction >= 70 ? `${guest.name}看人的眼神烫得很……好在最后让他满意了。` : `面对${guest.name}时还是有点紧张，幸好顺当送走了。`
+  } else {
+    girlAboutGuest = satisfaction >= 70 ? `${guest.name}是个${trait}的熟面孔，伺候起来已经摸清门道了。` : `${guest.name}脾气${trait}，还得再磨合两回。`
+  }
+  return { guestAboutGirl, girlAboutGuest }
 }
 
 /** 写给关系记忆的一行要点：满意度｜服装命中｜play｜最出彩 / 最敷衍的步骤 */

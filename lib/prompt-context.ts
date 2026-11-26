@@ -1,6 +1,7 @@
 // 提示词的游戏状态片段：纯函数，只产出文本/标签，不改任何请求格式
-import { getBodyTrait, bodyPrefHit } from './body-traits'
+import { getBodyTrait, bodyPrefHit, hasBodyTrait } from './body-traits'
 import { DENSE_LENGTH, DENSE_PROMPT_LENGTH, DENSE_TURN_NOTE } from './prose-bank'
+import type { SpeechBand } from './arousal'
 import type { ProseStyle } from './types'
 import type { ChatMessage, GameSave, Guest, MonstGirl, OutfitId, ServingSkill, SkillKey, StockingId } from './types'
 import {
@@ -65,7 +66,13 @@ export function trainingContext(input: TrainingInput): string {
     if (p) target = `｜药：${p.name}（${p.stat} ${p.delta > 0 ? '+' : ''}${p.delta}）`
   } else if (input.direction === 'sensitize' && input.zone) target = `｜开发：${input.zone}`
   const propNotes = preview.ok ? preview.notes.filter((n) => TRAINING_PROPS.some((p) => n.startsWith(p.name)) || n.includes('：')) : []
-  const props = (input.props ?? []).length ? `\n道具：${propNotes.join('、') || (input.props ?? []).join('、')}——请在叙述中实际使用这些道具` : ''
+  const propFlavors = (input.props ?? [])
+    .map((id) => TRAINING_PROPS.find((p) => p.id === id))
+    .filter((p): p is NonNullable<typeof p> => !!p?.desc)
+    .map((p) => `${p.name}（${p.desc!.replace(/[。．.]$/, '')}）`)
+  const props = (input.props ?? []).length
+    ? `\n道具：${propNotes.join('、') || (input.props ?? []).join('、')}${propFlavors.length ? `\n道具质感：${propFlavors.join('；')}` : ''}——请在叙述中写出道具贴肤的触感、声响与实际使用细节`
+    : ''
   return `【本次调教】${dir?.label ?? input.direction}（${dir?.hint ?? ''}）${target}｜调教室 Lv${lv}（×${TRAINING_ROOM_MULT[lv - 1]}）${props}${sceneContext(input)}${input.provoke ? provokeSection(input.girl, input.provoke) : ''}`
 }
 
@@ -126,16 +133,65 @@ export function trimHistory(messages: ChatMessage[], keep = 6, recap?: string): 
   return [{ role: 'user', content: line }, { role: 'assistant', content: '（继续）' }, ...cleaned.slice(cut)]
 }
 
-/** 6. 按当前状态拼图片标签（替换服装 tag，加状态 tag），最多 cap 个 */
-export function contextImageTags(girl: MonstGirl, ctx: { outfit?: OutfitId; stockings?: StockingId; exhausted?: boolean; incident?: boolean; scene?: 'service' | 'training'; trainingScene?: SceneId } = {}, cap = 40): string {
+export interface ContextImageOpts {
+  outfit?: OutfitId
+  stockings?: StockingId
+  exhausted?: boolean
+  incident?: boolean
+  scene?: 'service' | 'training'
+  trainingScene?: SceneId
+  /** 场内步骤（0 迎客 … 4 清洗；调教阶段 1..3）：自适应切换衣衫半解/战损与神态 */
+  stepIndex?: number
+  /** 当前说话/快感档位 */
+  band?: SpeechBand
+  day?: number
+}
+
+/** 6. 按当前状态拼图片标签（替换服装 tag，加战损/潮红/场景状态 tag，严守泌乳门控），最多 cap 个 */
+export function contextImageTags(girl: MonstGirl, ctx: ContextImageOpts = {}, cap = 40): string {
   const split = (s?: string) => (s ?? '').split(',').map((t) => t.trim()).filter(Boolean)
   const o = OUTFITS.find((x) => x.id === ctx.outfit)
   const st = STOCKINGS.find((x) => x.id === ctx.stockings)
   const outfitTags = new Set(split(girl.outfitTags).map((t) => t.toLowerCase()))
   let base = split(girl.imageTags)
   if (o?.tags) base = base.filter((t) => !outfitTags.has(t.toLowerCase()))
+
+  const hasLiveStage = ctx.stepIndex !== undefined || ctx.band !== undefined
+  const liveTags: string[] = []
+  if (hasLiveStage) {
+    const step = ctx.stepIndex ?? 1
+    const band = ctx.band ?? '从容'
+    const isClimax = band === '高潮'
+    const isEdge = band === '临界' || isClimax
+    const isDeep = step === 3 || isEdge
+    const isMid = step === 2 || band === '慌乱'
+
+    if (step === 0) {
+      liveTags.push('light blush', 'seductive smile')
+    } else if (step === 4) {
+      liveTags.push('afterglow', 'disheveled hair', 'sweat', 'heavy breathing', 'soft smile')
+    } else if (isDeep) {
+      liveTags.push('undressing', 'open clothes', 'disheveled hair', 'sweat', 'steaming body', 'deep blush')
+      if (ctx.stockings && ctx.stockings !== 'none') liveTags.push('torn legwear')
+      if (isClimax) liveTags.push('climax', 'ahegao', 'saliva', 'trembling', 'heart-shaped pupils')
+      else liveTags.push('parted lips', 'half-closed eyes', 'heavy breathing')
+    } else if (isMid) {
+      liveTags.push('disheveled clothes', 'off-shoulder', 'sweat', 'heavy breathing', 'blush', 'parted lips')
+    } else {
+      liveTags.push('blush', 'parted lips')
+    }
+
+    const lactates = hasBodyTrait(girl, 'lactation', ctx.day)
+    if (lactates && (isMid || isDeep)) {
+      liveTags.push('lactation', 'breast milk')
+    } else if (!lactates) {
+      base = base.filter((t) => !/^lactation$|^breast milk$/i.test(t))
+    }
+  }
+
   const extra = [
     ...split(o?.tags), ...split(st?.tags),
+    ...liveTags,
     ...(ctx.exhausted ? ['sweat', 'heavy breathing', 'exhausted'] : []),
     ...(ctx.incident ? ['nervous', 'looking away'] : []),
     ...(ctx.scene === 'training' ? (getScene(ctx.trainingScene) ? split(getScene(ctx.trainingScene)!.tags) : ['dungeon', 'restrained']) : ctx.scene === 'service' ? ['bedroom', 'dim lighting'] : []),

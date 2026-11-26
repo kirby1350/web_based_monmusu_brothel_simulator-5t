@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { StatBar } from '@/components/stat-bar'
 import { ImageDisplay } from '@/components/image-display'
-import { PortraitImg } from '@/components/portrait-img'
+import { StatePortrait } from '@/components/state-portrait'
 import { PORTRAIT_CARD_SIZES } from '@/lib/portrait'
 import { buildMarketGirlPrompt, buildOpeningDialoguePrompt } from '@/lib/prompt-builder'
 import { getGirlCapacity } from '@/lib/game-engine'
@@ -385,14 +385,8 @@ export function MarketScreen({ save, settings, onSaveChange, onBack, embedded }:
               const presetGirl: MonstGirl = { ...template, id: `preset-${i}`, imageUrl, price: 500 }
               return (
                 <div key={template.name} className={cn('bg-card border border-border rounded-xl overflow-hidden', alreadyOwned && 'opacity-60')}>
-                  <div className="aspect-[3/4] relative">
-                    {imageUrl ? (
-                      <PortraitImg url={imageUrl} size="md" sizes={PORTRAIT_CARD_SIZES} alt={template.name} className="w-full h-full object-cover object-top" />
-                    ) : (
-                      <div className="w-full h-full bg-muted/20 flex items-center justify-center">
-                        <Star className="w-8 h-8 text-muted-foreground/20" />
-                      </div>
-                    )}
+                  <div className="aspect-[2/3] relative">
+                    <StatePortrait girl={presetGirl} className="w-full h-full" />
                     {alreadyOwned && (
                       <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
                         <Badge className="text-xs bg-emerald-500/90 text-white border-0">已拥有</Badge>

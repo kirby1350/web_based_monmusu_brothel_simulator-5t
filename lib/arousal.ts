@@ -195,25 +195,43 @@ export function initTrainingHeat(girl: MonstGirl): HeatState {
   }
 }
 
-/** 调教的一回合：她按阶段 + 开发部位的敏感 + 用词推进；调教者（馆主）快感涨得慢一些 */
-export function trainingHeatTurn(state: HeatState, girl: MonstGirl, turn: number, text: string, zone?: SensitivityZone): HeatState {
-  const i = TRAINING_PHASE(turn)
+export interface TrainingHeatOpts {
+  /** 三段调教的当前阶段（0 施压试探 / 1 破防深入 / 2 刻印余韵） */
+  stageIndex?: number
+  /** 本回合命中调教方向/道具/敏感带关键词 */
+  onTopic?: boolean
+  /** 本回合现场新追加的道具数 */
+  newProps?: number
+}
+
+/** 调教的一回合：她按阶段 + 开发部位的敏感 + 对口 + 用词推进；调教者（馆主）快感涨得慢一些 */
+export function trainingHeatTurn(
+  state: HeatState,
+  girl: MonstGirl,
+  turn: number,
+  text: string,
+  zone?: SensitivityZone,
+  opts?: TrainingHeatOpts,
+): HeatState {
+  const i = opts?.stageIndex !== undefined ? Math.max(1, Math.min(3, opts.stageIndex + 1)) : TRAINING_PHASE(turn)
   const intense = INTENSE_WORDS.some((w) => text.includes(w))
   const gentle = !intense && GENTLE_WORDS.some((w) => text.includes(w))
   const wordMult = intense ? 1.3 : gentle ? 0.8 : 1
+  const topicMult = opts?.onTopic ? 1.25 : 1
+  const propBurst = (opts?.newProps ?? 0) * PLAY_PLEASURE
   const zv = zone ? girl.sensitivities?.[zone] : undefined
   const zoneMult = zv === undefined ? 1 : ZONE_PLEASURE_MULT[getSensitivityLevel(zv)]
   const just: string[] = []
   const step = (h: Heat, dA: number, dP: number, who: string): Heat => {
-    let arousal = clamp(h.arousal + dA)
+    let arousal = clamp(h.arousal + dA + (gentle ? 3 : 0))
     let pleasure = clamp(h.pleasure + dP * (arousal >= 60 ? 1.2 : 1))
     let climaxes = h.climaxes
     if (pleasure >= HEAT_MAX) { climaxes += 1; pleasure = CLIMAX_RESET_PLEASURE; arousal = clamp(arousal - CLIMAX_AROUSAL_DROP); just.push(who) }
     return { arousal: r1(arousal), pleasure: r1(pleasure), climaxes }
   }
   const h = state.girls[girl.id] ?? { arousal: 0, pleasure: 0, climaxes: 0 }
-  const g = step(h, STEP_AROUSAL[i] * (0.6 + girl.lewdness / 100), STEP_PLEASURE[i] * zoneMult * wordMult, girl.id)
-  const trainer = step(state.guest, STEP_AROUSAL[i], STEP_PLEASURE[i] * TRAINER_PLEASURE_MULT * wordMult, 'guest')
+  const g = step(h, STEP_AROUSAL[i] * (0.6 + girl.lewdness / 100) * topicMult, STEP_PLEASURE[i] * zoneMult * wordMult * topicMult + propBurst, girl.id)
+  const trainer = step(state.guest, STEP_AROUSAL[i] * topicMult, STEP_PLEASURE[i] * TRAINER_PLEASURE_MULT * wordMult, 'guest')
   const together = state.together || (just.includes('guest') && just.length > 1)
   return { guest: trainer, girls: { [girl.id]: g }, justClimaxed: just, together }
 }

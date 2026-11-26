@@ -7,7 +7,7 @@ export type ImageStyle =
   | 'nohito'
   | 'masami_chie'
 
-export type ImageModel = 'haruka_v2' | 'jankuv5' | 'wai_nsfw'
+export type ImageModel = 'tsubaki_v3' | 'haruka_v2' | 'jankuv5' | 'wai_nsfw'
 
 export type ImageProvider = 'pixai' | 'tensorart'
 
@@ -36,6 +36,8 @@ export interface AppSettings {
   imageProvider: ImageProvider
   tensorartModel: TensorArtModel
   proseStyle: ProseStyle
+  /** 重油模式下明显越界（字数严重失控 / 否定转折泛滥 / 英文计划词泄漏）时最多自动润色重试 1 次 */
+  proseGuard?: boolean
   chatApiKey: string
   grokApiKey: string
   pixaiApiKey: string
@@ -43,6 +45,10 @@ export interface AppSettings {
 }
 
 export const IMAGE_MODELS: Record<ImageModel, { label: string; modelId: string }> = {
+  tsubaki_v3: {
+    label: 'Tsubaki.3（DiT v2 推荐）',
+    modelId: '2024383379556065549',
+  },
   haruka_v2: {
     label: 'Haruka v2',
     modelId: '1861558740588989558',
@@ -124,12 +130,13 @@ export const CHAT_MODELS: {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   chatModel: 'nalang-max-0826-16k',
-  imageModel: 'haruka_v2',
+  imageModel: 'tsubaki_v3',
   imageStyle: 'none',
   imageStyleCustom: '',
   imageProvider: 'pixai',
   tensorartModel: 'wai_nsfw_v16',
   proseStyle: 'standard',
+  proseGuard: true,
   chatApiKey: '',
   grokApiKey: '',
   pixaiApiKey: '',
@@ -196,6 +203,10 @@ export interface Player {
   defaultFlowId?: string             // 全馆默认流程
   giftGivenOnDay?: number     // 当天已送礼（全馆每天一次）
   ownedScenes?: SceneId[]     // 已购调教场景（每天收维护费）
+  /** 当前加冕的「本馆头牌」魔物娘 id */
+  headlinerGirlId?: string
+  /** 已解锁的娼馆荣誉称号 */
+  titles?: string[]
 }
 
 /** 服务流程模板：名字 + 五步做法（空串 = 用默认文字）+ 偏好 play（挂在某一步） */
@@ -252,6 +263,8 @@ export interface MonstGirl {
   memory?: import('./girl-memory').GirlMemory   // 她自己的记忆（事件 + 心里话）
   /** 称呼：玩家命令 / 锁定 / 作弊（见 lib/terms.ts） */
   terms?: import('./terms').TermsState
+  /** 是否已加冕为「本馆头牌」（出场满意度 +4 + 专属金冠徽章） */
+  isHeadliner?: boolean
   // 图片缓存
   imageTags: string
   imageUrl?: string
@@ -298,6 +311,43 @@ export interface Guest {
   themeTag?: string
   /** 偏好的体质（泌乳 / 淫纹…）；她有这项体质时迎客加分 */
   prefBody?: import('./body-traits').BodyTraitId
+  /** 常客进阶委托（指名契约）：指定魔物娘 + 服装或 play，满意达标后赏金 ×1.5 */
+  contract?: GuestContract
+  /** 双周可选「大贵族包场夜」贵宾标记 */
+  isVipBanquet?: boolean
+}
+
+export interface GuestContract {
+  girlName: string
+  outfit?: OutfitId
+  playId?: string
+  playName?: string
+  bonusMult: number
+  label: string
+}
+
+export interface HouseEventChoice {
+  id: string
+  label: string
+  hint: string
+}
+
+export interface HouseEventPending {
+  id: string
+  kind: 'jealousy' | 'mentor'
+  day: number
+  girlId: string
+  otherGirlId?: string
+  skill?: SkillKey
+  title: string
+  body: string
+  choices: HouseEventChoice[]
+}
+
+export interface HouseEventState {
+  idleStreak?: Record<string, number>
+  lastEventDay?: number
+  pending?: HouseEventPending | null
 }
 
 export type GuestClass = 'commoner' | 'merchant' | 'adventurer' | 'noble' | 'captain'
@@ -308,6 +358,8 @@ export interface ChatMessage {
   /** 自动转场：这条 user 是发给模型的转场指令，界面只显示一条分隔线（label） */
   hidden?: boolean
   label?: string
+  /** 本回合结算后的即时反馈微胶囊（仅前端展示，不发给模型） */
+  badges?: string[]
 }
 
 export interface ParticipantStats {
@@ -364,8 +416,20 @@ export interface GameSave {
   guestRefresh?: { day: number; count: number }
   // 今晚挂在机械调教室过夜的魔物娘（结束今天时结算并清空）
   machineNightGirlId?: string
+  /** 馆内横向人设互动状态（吃醋抉择 / 前辈夜话带教） */
+  houseEvents?: HouseEventState
+  /** 周度商会考评与双周大贵族包场进度（P5） */
+  milestones?: MilestoneState
   /** 作弊 / 调试模式（默认关） */
   cheat?: import('./cheat').CheatState
+}
+
+export interface MilestoneState {
+  weekIncome: number
+  missedWeeks: number
+  crisis?: boolean
+  lastAssessedWeek?: number
+  vipAcceptedDay?: number
 }
 
 /** 定制调教道具：名字、描述自填，效果来自固定模板 */

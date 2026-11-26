@@ -10,6 +10,7 @@ import { getMainService, traitMatched } from './resolve-service'
 import { proficiencyFromLegacy } from './proficiency'
 import { getTheme } from './store-theme'
 import { getDifficulty } from './archetypes'
+import { attachRegularContracts } from './house-events'
 
 type Main = '口侍' | '胸侍' | '身侍'
 export interface GuestBias {
@@ -150,5 +151,6 @@ export function refreshGuests(save: GameSave, bias: GuestBias | null, rng: () =>
 }
 /** 开局 / 结束今天用的新一天客人池 */
 export function nextDayGuests(save: GameSave, day: number, girls: MonstGirl[] = save.girls, rng: () => number = Math.random): Guest[] {
-  return rollDailyGuests(getGuestCapacity(save.player.level), save.player.reputation ?? 0, save.regulars ?? [], { day, girls, theme: save.player.storeTheme ?? null, demand: getDifficulty(save.player.difficulty).demand }, rng)
+  const rolled = rollDailyGuests(getGuestCapacity(save.player.level), save.player.reputation ?? 0, save.regulars ?? [], { day, girls, theme: save.player.storeTheme ?? null, demand: getDifficulty(save.player.difficulty).demand }, rng)
+  return attachRegularContracts(rolled, girls, save.player.wardrobe, day)
 }

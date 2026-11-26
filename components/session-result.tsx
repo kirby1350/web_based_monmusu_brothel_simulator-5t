@@ -4,7 +4,7 @@
 import { getScene } from '@/lib/scenes'
 import { useState } from 'react'
 import { Loader2, Star, PenLine, Brush, BookmarkPlus } from 'lucide-react'
-import { buildMemoryPrompt } from '@/lib/prompt-builder'
+import { buildMemoryPrompt, buildWriteMorePrompt } from '@/lib/prompt-builder'
 import { mergeGirlMemory } from '@/lib/hub-logic'
 import { saveGuest } from '@/lib/storage'
 import { ImageDisplay } from '@/components/image-display'
@@ -13,11 +13,10 @@ import { Button } from '@/components/ui/button'
 import { OUTFITS, STOCKINGS, getSensitivityLevel, itemIconPath, playIconPath } from '@/lib/catalog'
 import { ItemIcon } from '@/components/item-icon'
 import type { TrainingResult } from '@/lib/resolve-training'
-import type { ServiceResult } from '@/lib/resolve-service'
+import { localRegularImpressions, type ServiceResult } from '@/lib/resolve-service'
 import type { SettleInfo } from '@/lib/settle-session'
 import { profShow, type ProfChange } from '@/lib/proficiency'
 import { cn } from '@/lib/utils'
-import { speechLine } from '@/lib/speech-style'
 
 interface SessionResultProps {
   mode: 'skip' | 'live'
@@ -43,10 +42,7 @@ export function SessionResult({ mode, girl, guest, outfit, stockings, result, in
   const saveRegular = async () => {
     setMemState('saving')
     const summary = `${result.summary}；评价「${result.tier.label}」${result.memoryDetail ? `\n要点：${result.memoryDetail}` : ''}${transcript ? `；对话摘录：${transcript.slice(-600)}` : ''}`
-    let parsed: { guestAboutGirl?: string; girlAboutGuest?: string } = {
-      guestAboutGirl: `${girl.name}这次让我${result.satisfaction >= 70 ? '很满足' : result.satisfaction >= 40 ? '还算满意' : '有点失望'}。`,
-      girlAboutGuest: `${guest.name}是个${guest.personality || '普通'}的客人。`,
-    }
+    let parsed: { guestAboutGirl?: string; girlAboutGuest?: string } = localRegularImpressions(girl, guest, result.satisfaction)
     try {
       const apiKey = settings.chatModel.startsWith('grok') ? settings.grokApiKey : settings.chatApiKey
       const res = await fetch('/api/chat', {
@@ -74,13 +70,20 @@ export function SessionResult({ mode, girl, guest, outfit, stockings, result, in
     ? (girl.outfitTags && girl.imageTags.includes(girl.outfitTags) ? girl.imageTags.replace(girl.outfitTags, newOutfitTags) : `${girl.imageTags}, ${newOutfitTags}`)
     : ''
 
-  // 「补一段」：可选地调用现有 /api/chat 生成一段长文
+  // 「补一段」：可选地调用现有 /api/chat 生成一段高光特写
   const writeMore = async () => {
     setLoading(true)
     const apiKey = settings.chatModel.startsWith('grok') ? settings.grokApiKey : settings.chatApiKey
-    const prompt = `用中文写一段约200字的第三人称叙事，描写魔物娘${girl.name}（${girl.race}，性格：${girl.personality}${speechLine(girl, '；')}）接待客人${guest.name}（${guest.race}，需求：${guest.desires}）的经过。` +
-      `流程依次是：${result.steps.map((s, i) => (flowActions?.[i] ? `${s.label}（${flowActions[i]}）` : s.label)).join('、')}${result.plays.length ? `，中间追加了${result.plays.map((p) => p.name).join('、')}` : ''}。` +
-      `她穿着${OUTFITS.find((o) => o.id === outfit)?.name}。客人最终评价为「${result.tier.label}」。只输出正文，不要输出任何数据块。`
+    const outfitLabel = `${OUTFITS.find((o) => o.id === outfit)?.name ?? '常服'}${stockings !== 'none' ? ` + ${STOCKINGS.find((s) => s.id === stockings)?.name ?? ''}` : ''}`
+    const prompt = buildWriteMorePrompt({
+      girl,
+      guest,
+      stepsText: result.steps.map((s, i) => (flowActions?.[i] ? `${s.label}（${flowActions[i]}）` : s.label)).join(' → '),
+      playNames: result.plays.map((p) => p.name),
+      outfitLabel,
+      tierLabel: result.tier.label,
+      satisfaction: result.satisfaction,
+    })
     try {
       const res = await fetch('/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -107,7 +110,7 @@ export function SessionResult({ mode, girl, guest, outfit, stockings, result, in
         </div>
         {result.synergyParts && <p className="text-[11px] text-pink-300" data-testid="result-synergy">多人默契 {result.synergy! >= 0 ? '+' : ''}{result.synergy}（{result.synergyParts.join('；')}）</p>}
         {result.matchBonus > 0 && <p className="text-[11px] text-emerald-300" data-testid="result-match-bonus">匹配加成 +{result.matchBonus}（{result.matchParts.join('，')}）</p>}
-        <div className="flex justify-between"><span className="text-muted-foreground">收入</span><span className="gold-text font-semibold" data-testid="result-gold">+{info.reward} G</span></div>
+        <div className="flex justify-between"><span className="text-muted-foreground">收入</span><span className="gold-text font-semibold" data-testid="result-gold">+{info.reward} G{info.contractFulfilled ? '（含指名契约 ×1.5！）' : ''}{info.vipBanquetBonus ? '（含大贵族包场封赏 +120G！）' : ''}</span></div>
         {info.reputationDelta !== 0 && (
           <div className="flex justify-between"><span className="text-muted-foreground">声望</span>
             <span className={info.reputationDelta > 0 ? 'text-pink-300' : 'text-rose-400'}>{info.reputationDelta > 0 ? '+' : ''}{info.reputationDelta}</span></div>
