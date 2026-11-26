@@ -1,7 +1,7 @@
 // 兴奋度 / 快感值（play-2 第 2 点）：亲自上场时客人与每位魔物娘各一份，本地计算。
 // 用途：①写进提示词让说话方式随之变化（从容 → 动摇 → 慌乱 → 临界 → 高潮）；②少量喂给亲自上场的满意度（见 live-steps）。
 import type { Guest, MonstGirl, SensitivityZone } from './types'
-import { getSensitivityLevel, getSkillRank, getGuestProfile, OUTFITS, STOCKINGS } from './catalog'
+import { sensitivityLevelOf, getSkillRank, getGuestProfile, OUTFITS, STOCKINGS } from './catalog'
 import { fetishMatchesGuest } from './scenes'
 import { regularBonus } from './girl-memory'
 import { traitMatched } from './resolve-service'
@@ -103,7 +103,7 @@ export function heatTurn(state: HeatState, input: HeatTurnInput): HeatState {
   for (const g of input.girls) {
     const h = state.girls[g.id] ?? { arousal: 0, pleasure: 0, climaxes: 0 }
     const zv = input.zone ? g.sensitivities?.[input.zone] : undefined
-    const zoneMult = zv === undefined ? 1 : ZONE_PLEASURE_MULT[getSensitivityLevel(zv)]
+    const zoneMult = zv === undefined ? 1 : ZONE_PLEASURE_MULT[sensitivityLevelOf(g, zv)]
     girls[g.id] = step(h, STEP_AROUSAL[i] * (0.6 + g.lewdness / 100), STEP_PLEASURE[i] * zoneMult * wordMult + playP, g.id)
   }
   const together = state.together || (just.includes('guest') && just.length > 1)
@@ -202,7 +202,7 @@ export function trainingHeatTurn(state: HeatState, girl: MonstGirl, turn: number
   const gentle = !intense && GENTLE_WORDS.some((w) => text.includes(w))
   const wordMult = intense ? 1.3 : gentle ? 0.8 : 1
   const zv = zone ? girl.sensitivities?.[zone] : undefined
-  const zoneMult = zv === undefined ? 1 : ZONE_PLEASURE_MULT[getSensitivityLevel(zv)]
+  const zoneMult = zv === undefined ? 1 : ZONE_PLEASURE_MULT[sensitivityLevelOf(girl, zv)]
   const just: string[] = []
   const step = (h: Heat, dA: number, dP: number, who: string): Heat => {
     let arousal = clamp(h.arousal + dA)

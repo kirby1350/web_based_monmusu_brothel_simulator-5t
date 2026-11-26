@@ -1,6 +1,6 @@
 'use client'
 
-import { trimHistory, withTurnSuffix } from '@/lib/prompt-context'
+import { fitProseLength, trimHistory, withTurnSuffix } from '@/lib/prompt-context'
 import { STREAM_TIMEOUT_MS } from '@/lib/prose-bank'
 
 import {
@@ -50,6 +50,10 @@ interface ChatEngineProps {
   onRememberUser?: (text: string) => void
   /** 只附在本次请求最后一条玩家消息末尾的提醒（字数等），不进界面与存档 */
   turnSuffix?: string
+  /** 正文上限（不含数据块）。流式显示和最终存档都会按段落/句末截到这里，并保留 STATS/ACTIONS */
+  replyMax?: number
+  /** 存档前再处理一次原文（截断、高潮越界标记）。给了它就不再按 replyMax 截第二次 */
+  prepareReply?: (raw: string) => string
 }
 
 export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
@@ -69,6 +73,8 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
       showInput = true,
       onRememberUser,
       turnSuffix,
+      replyMax,
+      prepareReply,
     },
     ref
   ) {
@@ -81,6 +87,9 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
     useEffect(() => {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
     }, [messages, streamingText])
+
+    const finalizeReply = (raw: string) => (prepareReply ? prepareReply(raw) : replyMax ? fitProseLength(raw, replyMax).text : raw)
+    const visibleReply = (raw: string) => stripStatsBlock(replyMax ? fitProseLength(raw, replyMax).text : raw)
 
     const sendMessage = useCallback(
       async (content: string, opts?: SendOpts) => {
@@ -131,20 +140,21 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
 
           await streamChatDeltas(res, (delta) => {
             full += delta
-            const cleanFull = stripStatsBlock(full)
+            const cleanFull = visibleReply(full)
             setStreamingText(cleanFull)
             onAssistantReply?.(cleanFull)
           })
 
           if (full) {
             clearTimeout(timeoutId)
-            const clean = stripStatsBlock(full)
-            // 存【原始】回复（含 STATS/ACTIONS 块）进历史——这样回传给模型的对话里
+            const stored = finalizeReply(full)
+            const clean = stripStatsBlock(stored)
+            // 存处理后的回复（含 STATS/ACTIONS 块）进历史——这样回传给模型的对话里
             // 每条助手消息都带数据块，格式一致，模型才会持续输出；显示时由渲染层 stripStatsBlock 隐藏。
-            const assistantMsg: ChatMessage = { role: 'assistant', content: full }
+            const assistantMsg: ChatMessage = { role: 'assistant', content: stored }
             onMessagesChange([...next, assistantMsg])
             onStreamComplete?.(clean)
-            onRawStreamComplete?.(full)  // raw contains <!--STATS:...-->
+            onRawStreamComplete?.(stored)  // raw contains <!--STATS:...-->
           } else if (opts?.fallback) {
             onMessagesChange([...next, { role: 'assistant', content: opts.fallback }])
             onRawStreamComplete?.('')
@@ -154,11 +164,12 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
           if ((err as Error)?.name === 'AbortError') {
             // Timeout or manual abort — show what we got so far, or an error message
             if (full) {
-              const clean = stripStatsBlock(full)
+              const stored = finalizeReply(full)
+              const clean = stripStatsBlock(stored)
               const assistantMsg: ChatMessage = { role: 'assistant', content: clean + '\n\n[回复已中断]' }
               onMessagesChange([...next, assistantMsg])
               onStreamComplete?.(clean)
-              onRawStreamComplete?.(full)
+              onRawStreamComplete?.(stored)
             } else if (opts?.fallback) {
               onMessagesChange([...next, { role: 'assistant', content: opts.fallback }])
               onRawStreamComplete?.('')
@@ -183,7 +194,7 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
           abortRef.current = null
         }
       },
-      [messages, streaming, systemPrompt, recap, turnSuffix, settings, onMessagesChange, onAssistantReply, onStreamComplete]
+      [messages, streaming, systemPrompt, recap, turnSuffix, replyMax, prepareReply, settings, onMessagesChange, onAssistantReply, onStreamComplete]
     )
 
     useImperativeHandle(ref, () => ({ sendMessage, isBusy: () => streaming }))

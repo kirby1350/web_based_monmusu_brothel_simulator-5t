@@ -5,11 +5,15 @@ import { fxPlayer, fxGirl, fxGuest } from './prompt-fixtures'
 import { migrateSave } from './migrate-save'
 import {
   bodyTraitsOf, bodyTraitLabel, hasBodyTrait, grantBodyTrait, cureBodyTraits, expireBodyTraits, awakenBodyTraits, bodyTraitCraft,
-  bodyTraitLine, traitPlayAvailable, TRAIT_PLAYS, BODY_TRAITS, BODY_GREET_BONUS,
+  bodyTraitLine, traitPlayAvailable, TRAIT_PLAYS, BODY_TRAITS, BODY_GREET_BONUS, effectiveBust, ESTRUS_STAMINA, ESTRUS_LEWD,
 } from './body-traits'
 import { buyBodyPotion, useBodyPotion, buyAntidote, useAntidote, potionInvId } from './shop'
 import { endDay } from './hub-logic'
-import { getAvailablePlays, scorePlay, resolveService } from './resolve-service'
+import { getAvailablePlays, scorePlay, resolveService, traitMatched } from './resolve-service'
+import { sensitivityLevelOf } from './catalog'
+import { resolveTraining, TRAINING_STAMINA_COST } from './resolve-training'
+import { applyServiceToSave } from './settle-session'
+import { applyPartners, PARTNER_STAMINA_MULT } from './multi-service'
 import { parseGuestBias, biasGuest } from './guest-gen'
 import { guestPrefChecks } from './guest-prefs'
 import { guestPrefLine } from './prompt-context'
@@ -116,6 +120,97 @@ test('提示词：角色卡带体质一行；写法按步骤给（迎客只写�
   assert.match(bodyTraitCraft(cow(), 3), /喷出/)
   assert.ok(!bodyTraitCraft(cow(), 0).includes('喷'))
   assert.equal(BODY_TRAITS.every((t) => t.craft.length === 5), true)
+})
+
+const flatSens = { 耳朵: 30, 阴蒂: 30, 唇舌: 30, 乳房: 30, 小穴: 30, 后庭: 15 }
+const flat = (o: Partial<import('./types').MonstGirl> = {}) => fxGirl({ race: '人类', bust: 85, sensitivities: flatSens, ...o })
+const quietGuest = () => fxGuest({ prefRace: undefined, prefTrait: undefined, prefOutfit: null, desires: '想把高傲的魔物娘彻底操服' })
+
+test('敏感体质：本场档位上浮一档，弱点封顶，角色卡数值不变', () => {
+  const g = flat()
+  assert.equal(sensitivityLevelOf(g, 30), '普通')
+  assert.equal(sensitivityLevelOf(g, 10), '迟钝')
+  assert.equal(sensitivityLevelOf(g, 80), '弱点')
+  const sens = grantBodyTrait(g, 'sensitive', 'awaken', 1)
+  assert.equal(sensitivityLevelOf(sens, 30), '敏感')
+  assert.equal(sensitivityLevelOf(sens, 10), '普通')
+  assert.equal(sensitivityLevelOf(sens, 80), '弱点')
+  assert.equal(sens.sensitivities?.['阴蒂'], 30)
+  const guest = quietGuest()
+  const plain = resolveService({ girl: g, guest, skip: true })
+  const bumped = resolveService({ girl: sens, guest, skip: true })
+  assert.equal(bumped.staminaCost - plain.staminaCost, 8)
+  assert.ok(bumped.raceNotes.some((n) => n === '敏感体质：本场敏感档上浮一档'))
+  assert.equal(plain.raceNotes.some((n) => n.includes('敏感体质')), false)
+  const weak = flat({ sensitivities: { ...flatSens, 耳朵: 80 } })
+  const weakOn = grantBodyTrait(weak, 'sensitive', 'awaken', 1)
+  const a = resolveService({ girl: weak, guest, skip: true })
+  const b = resolveService({ girl: weakOn, guest, skip: true })
+  assert.equal(a.staminaExtra, 15)
+  assert.equal(b.staminaExtra, 15)
+  assert.equal(weakOn.sensitivities?.['耳朵'], 80)
+})
+
+test('乳量增大：结算按胸围 +10，不改角色卡；75 也能乳交，90 算巨乳', () => {
+  const g = flat({ bust: 90 })
+  const big = grantBodyTrait(g, 'bigbust', 'potion', 1)
+  assert.equal(effectiveBust(g), 90)
+  assert.equal(effectiveBust(big), 100)
+  assert.equal(big.bust, 90)
+  const lover = fxGuest({ prefTrait: '巨乳', prefRace: undefined, prefOutfit: null })
+  assert.equal(traitMatched(lover, g), false)
+  assert.equal(traitMatched(lover, big), true)
+  const small = flat({ bust: 75, skillRanks: { 胸侍: '初学' } })
+  const guest = quietGuest()
+  assert.equal(getAvailablePlays(small, guest).some((p) => p.id === 'paizuri'), false)
+  const swollen = grantBodyTrait(small, 'bigbust', 'cheat', 1)
+  assert.equal(getAvailablePlays(swollen, guest).some((p) => p.id === 'paizuri'), true)
+  assert.equal(swollen.bust, 75)
+  const noted = resolveService({ girl: big, guest, skip: true })
+  assert.ok(noted.raceNotes.some((n) => n.includes('乳量增大：胸围按 +10 计算')))
+})
+
+test('发情期：接客体力 +8、淫乱 +2；调教同样，失败的场次不扣；协同只加在有发情的人身上', () => {
+  const g = flat()
+  const hot = grantBodyTrait(g, 'estrus', 'awaken', 1)
+  const guest = quietGuest()
+  const plain = resolveService({ girl: g, guest, skip: true })
+  const estrus = resolveService({ girl: hot, guest, skip: true })
+  assert.equal(plain.lewdnessDelta, 0)
+  assert.equal(estrus.lewdnessDelta, ESTRUS_LEWD)
+  assert.equal(estrus.staminaCost - plain.staminaCost, ESTRUS_STAMINA)
+  assert.ok(estrus.raceNotes.some((n) => n === '发情期：体力消耗 +8，淫乱 +2'))
+  const tame = resolveTraining({ girl: g, direction: 'tame', skip: true, roomLevel: 1 })
+  const tameHot = resolveTraining({ girl: hot, direction: 'tame', skip: true, roomLevel: 1 })
+  assert.equal(tame.ok && tameHot.ok, true)
+  if (tame.ok && tameHot.ok) {
+    assert.equal(tame.staminaCost, TRAINING_STAMINA_COST)
+    assert.equal(tame.delta.lewdness, 0)
+    assert.equal(tameHot.staminaCost, TRAINING_STAMINA_COST + ESTRUS_STAMINA)
+    assert.equal(tameHot.delta.lewdness, ESTRUS_LEWD)
+    assert.ok(tameHot.notes.some((n) => n === '发情期：淫乱 +2，体力消耗 +8'))
+  }
+  const sensOnly = resolveTraining({ girl: grantBodyTrait(g, 'sensitive', 'awaken', 1), direction: 'tame', skip: true, roomLevel: 1 })
+  assert.equal(sensOnly.ok && sensOnly.staminaCost, TRAINING_STAMINA_COST)
+  const missed = resolveTraining({ girl: hot, direction: 'tame', skip: true, scene: 'nope' as import('./types').SceneId })
+  assert.equal(missed.ok, false)
+  assert.equal(missed.staminaCost, 0)
+  const lead = flat({ id: 'lead', name: '主位' })
+  const partner = grantBodyTrait(flat({ id: 'p', name: '同伴', lewdness: 40 }), 'estrus', 'awaken', 1)
+  const other = flat({ id: 'q', name: '普通', lewdness: 40 })
+  const baseRes = resolveService({ girl: lead, guest, skip: true })
+  const withHot = applyPartners(baseRes, { girl: lead, guest, partners: [partner] })
+  const withPlain = applyPartners(baseRes, { girl: lead, guest, partners: [other] })
+  assert.equal(withHot.partnerStamina!.p, Math.round(baseRes.staminaCost * PARTNER_STAMINA_MULT) + ESTRUS_STAMINA)
+  assert.equal(withPlain.partnerStamina!.q, Math.round(baseRes.staminaCost * PARTNER_STAMINA_MULT))
+  const save = base([lead, partner, other])
+  const settled = applyServiceToSave(save, 'lead', guest, applyPartners(baseRes, { girl: lead, guest, partners: [partner, other] }), () => 0.99).save
+  assert.equal(settled.girls.find((x) => x.id === 'lead')!.lewdness, lead.lewdness)
+  assert.equal(settled.girls.find((x) => x.id === 'p')!.lewdness, 42)
+  assert.equal(settled.girls.find((x) => x.id === 'q')!.lewdness, 40)
+  const cowRes = resolveService({ girl: cow(), guest: fxGuest({ prefRace: undefined, prefTrait: undefined, prefOutfit: null, prefBody: undefined }), skip: true })
+  assert.equal(cowRes.lewdnessDelta, 0)
+  assert.equal(cowRes.raceNotes.some((n) => /发情期|敏感体质|乳量增大/.test(n)), false)
 })
 
 test('店铺主题「体质改造馆」与作弊给/移体质', () => {

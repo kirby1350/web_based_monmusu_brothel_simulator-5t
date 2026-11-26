@@ -17,9 +17,9 @@ import {
   parseActionsFromReply, computeInitialSatisfaction,
 } from '@/lib/game-engine'
 import { parseLooseJson, cn } from '@/lib/utils'
-import { OUTFITS, STOCKINGS, STEP_MAX, getSensitivityLevel, playIconPath, ALL_PLAYS } from '@/lib/catalog'
-import { buildStepRecap, provokeSection, lengthReminder, transitionTurn, transitionFallback, climaxSlipNote, shortReplyNote, extractMetaphors, pushRecent, recentUseLine } from '@/lib/prompt-context'
-import { bankWordsUsed } from '@/lib/prose-bank'
+import { OUTFITS, STOCKINGS, STEP_MAX, sensitivityLevelOf, playIconPath, ALL_PLAYS } from '@/lib/catalog'
+import { buildStepRecap, provokeSection, lengthReminder, transitionTurn, transitionFallback, climaxSlipNote, shortReplyNote, overLengthNote, fitProseLength, markClimaxSlip, extractMetaphors, pushRecent, recentUseLine, REPLY_LENGTH } from '@/lib/prompt-context'
+import { bankWordsUsed, DENSE_LENGTH } from '@/lib/prose-bank'
 import { HeatCheat } from '@/components/heat-cheat'
 import { bodyTraitCraft } from '@/lib/body-traits'
 import { ItemIcon } from '@/components/item-icon'
@@ -67,6 +67,13 @@ export function SessionScene({ player, plan, wardrobe, settings, onFinish, onRem
   const [recentBank, setRecentBank] = useState<string[]>([])
   const liveRef = useRef(live)
   useEffect(() => { liveRef.current = live }, [live])
+  const lengthGuard = useRef({ trimmed: false, kept: 0 })
+  const replyMax = settings.proseStyle === 'dense' ? DENSE_LENGTH.max : REPLY_LENGTH.max
+  const prepareReply = useCallback((raw: string) => {
+    const fitted = fitProseLength(raw, replyMax)
+    lengthGuard.current = { trimmed: fitted.trimmed, kept: fitted.kept }
+    return markClimaxSlip(fitted.text, liveRef.current.heat?.justClimaxed ?? [])
+  }, [replyMax])
   // 现场插入的 play 记在插入时的那一步（写作素材只在那一步给）
   const [insertedAt, setInsertedAt] = useState<Record<string, number>>({})
   const [phase, setPhase] = useState<'opening' | 'active'>('opening')
@@ -123,7 +130,8 @@ export function SessionScene({ player, plan, wardrobe, settings, onFinish, onRem
   const handleRawReply = useCallback((raw: string) => {
     const wasTransition = transitionRef.current
     // 本地回看：越过高潮闸门就在下一回合附一句校正
-    setNextNote(climaxSlipNote(raw, liveRef.current.heat?.justClimaxed ?? []) + shortReplyNote(raw, settings.proseStyle))
+    const guard = lengthGuard.current
+    setNextNote(climaxSlipNote(raw, liveRef.current.heat?.justClimaxed ?? []) + (guard.trimmed ? overLengthNote(guard.kept, settings.proseStyle) : shortReplyNote(raw, settings.proseStyle)))
     setRecentMetaphors((m) => pushRecent(m, extractMetaphors(raw)))
     setRecentBank((m) => [...m.filter((w) => !bankWordsUsed(raw).includes(w)), ...bankWordsUsed(raw)].slice(-30))
     transitionRef.current = false
@@ -178,7 +186,7 @@ export function SessionScene({ player, plan, wardrobe, settings, onFinish, onRem
     standardAction: promptActions[live.stepIndex],
     outfitName,
     zoneLabel: currentStep.zone,
-    zoneLevel: zoneVal !== undefined ? getSensitivityLevel(zoneVal) : undefined,
+    zoneLevel: zoneVal !== undefined ? sensitivityLevelOf(girl, zoneVal) : undefined,
     plays: preview.plays.map((p) => p.name),
     availablePlays: insertablePlays(plan, live).map((p) => p.name),
   })
@@ -351,7 +359,7 @@ export function SessionScene({ player, plan, wardrobe, settings, onFinish, onRem
       {/* 对话区 */}
       <div className="flex-1 flex flex-col min-h-0">
         <ChatEngine ref={chatRef} systemPrompt={systemPrompt} recap={recap} messages={messages} onMessagesChange={setMessages} onRememberUser={onRemember}
-          settings={settings} turnSuffix={lengthReminder('service', settings.proseStyle) + nextNote} onRawStreamComplete={handleRawReply} showInput={false} className="flex-1 min-h-0" />
+          settings={settings} replyMax={replyMax} prepareReply={prepareReply} turnSuffix={lengthReminder('service', settings.proseStyle) + nextNote} onRawStreamComplete={handleRawReply} showInput={false} className="flex-1 min-h-0" />
         <SuggestionBar suggestions={shownSuggestions} onSelect={(t) => setInputValue(t)} />
         <div className="border-t border-border px-3 pb-3 pt-2 flex gap-2 items-end">
           <textarea value={inputValue} onChange={(e) => setInputValue(e.target.value)} data-testid="scene-input"
@@ -421,6 +429,13 @@ export function TrainingScene({ player, girl, directionLabel, trainingInfo, extr
   const [heat, setHeat] = useState<HeatState>(() => initTrainingHeat(girl))
   const heatRef = useRef(heat)
   useEffect(() => { heatRef.current = heat }, [heat])
+  const lengthGuard = useRef({ trimmed: false, kept: 0 })
+  const replyMax = settings.proseStyle === 'dense' ? DENSE_LENGTH.max : REPLY_LENGTH.max
+  const prepareReply = useCallback((raw: string) => {
+    const fitted = fitProseLength(raw, replyMax)
+    lengthGuard.current = { trimmed: fitted.trimmed, kept: fitted.kept }
+    return markClimaxSlip(fitted.text, heatRef.current.justClimaxed)
+  }, [replyMax])
   const [nextNote, setNextNote] = useState('')
   const [recentMetaphors, setRecentMetaphors] = useState<string[]>([])
   const [recentBank, setRecentBank] = useState<string[]>([])
@@ -439,7 +454,8 @@ export function TrainingScene({ player, girl, directionLabel, trainingInfo, extr
   }, [pending, systemPrompt])
 
   const onRaw = useCallback((raw: string) => {
-    setNextNote(climaxSlipNote(raw, heatRef.current.justClimaxed) + shortReplyNote(raw, settings.proseStyle))
+    const guard = lengthGuard.current
+    setNextNote(climaxSlipNote(raw, heatRef.current.justClimaxed) + (guard.trimmed ? overLengthNote(guard.kept, settings.proseStyle) : shortReplyNote(raw, settings.proseStyle)))
     setRecentMetaphors((m) => pushRecent(m, extractMetaphors(raw)))
     setRecentBank((m) => [...m.filter((w) => !bankWordsUsed(raw).includes(w)), ...bankWordsUsed(raw)].slice(-30))
     const a = parseActionsFromReply(raw)
@@ -498,7 +514,7 @@ export function TrainingScene({ player, girl, directionLabel, trainingInfo, extr
         </p>
       )}
       <ChatEngine ref={chatRef} systemPrompt={systemPrompt} messages={messages} onMessagesChange={setMessages} onRememberUser={onRemember}
-        settings={settings} turnSuffix={lengthReminder('training', settings.proseStyle) + nextNote} onRawStreamComplete={onRaw} showInput={false} className="flex-1 min-h-0" />
+        settings={settings} replyMax={replyMax} prepareReply={prepareReply} turnSuffix={lengthReminder('training', settings.proseStyle) + nextNote} onRawStreamComplete={onRaw} showInput={false} className="flex-1 min-h-0" />
       <SuggestionBar suggestions={suggestions} onSelect={(t) => setInputValue(t)} />
       <div className="border-t border-border px-3 pb-3 pt-2 flex gap-2 items-end">
         <textarea value={inputValue} onChange={(e) => setInputValue(e.target.value)}

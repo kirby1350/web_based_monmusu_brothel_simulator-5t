@@ -148,6 +148,7 @@ export function DailyHub({ save, settings, onSaveChange, onNavigate, onOpenSetti
               {d.regulars.length > 0 && <p>回头客：{d.regulars.map((r) => `${r.guest}${r.rolled ? '✔' : `（${r.sat}，差一点）`}`).join('、')}</p>}
               {d.incidents.length > 0 && <p className="text-rose-300">事件：{d.incidents.map((x) => `${x.status === '已处理' ? '✔已处理 ' : ''}${x.girl}${x.kind}·${x.text}`).join('；')}</p>}
               {!!d.unresolved && <p className="text-rose-300/70">仍有 {d.unresolved} 件旧事件未处理</p>}
+              {!!d.board && <p className="text-muted-foreground" data-testid="day-board">馆食 −{d.board} G</p>}
               {!!d.upkeep && <p className="text-muted-foreground" data-testid="day-upkeep">调教场景维护 −{d.upkeep} G</p>}
               {d.night && <p className="text-muted-foreground" data-testid="day-night">{d.night}</p>}
               {d.rest && <p className="text-emerald-300/90" data-testid="day-rest">休养：{d.rest}</p>}

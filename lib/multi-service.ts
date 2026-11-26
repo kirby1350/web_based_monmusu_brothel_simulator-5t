@@ -1,6 +1,7 @@
 // 多人服务：主位一名 + 协同 1–2 名，一起接待同一位客人
 import type { Guest, MonstGirl, SkillRank } from './types'
 import { getSkillRank } from './catalog'
+import { ESTRUS_STAMINA, hasBodyTrait } from './body-traits'
 import { getMainService, serviceReward, traitMatched, type ServiceResult } from './resolve-service'
 import { getSatisfactionTier } from './game-engine'
 import { canSkipService } from './resolve-service'
@@ -67,6 +68,6 @@ export function applyPartners<T extends ServiceResult>(result: T, plan: { girl: 
     ...result,
     satisfaction, tier: getSatisfactionTier(satisfaction), reward,
     synergy: syn.total, synergyParts: syn.parts,
-    partnerStamina: Object.fromEntries(partners.map((p) => [p.id, Math.round(result.staminaCost * PARTNER_STAMINA_MULT)])),
+    partnerStamina: Object.fromEntries(partners.map((p) => [p.id, Math.round(result.staminaCost * PARTNER_STAMINA_MULT) + (hasBodyTrait(p, 'estrus') ? ESTRUS_STAMINA : 0)])),
   }
 }

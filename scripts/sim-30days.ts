@@ -12,7 +12,7 @@ import { buyRecovery, useRecovery, upgradeServiceRoom, upgradeTrainingRoom, buyW
 import { OUTFITS, STOCKINGS } from '../lib/catalog'
 import type { OutfitId, StockingId } from '../lib/types'
 import { migrateSave } from '../lib/migrate-save'
-import { TRAINING_SCENES, sceneUnlocked, sceneReaction, sceneUpkeep, shadowScenes } from '../lib/scenes'
+import { TRAINING_SCENES, sceneUnlocked, sceneReaction, shadowScenes } from '../lib/scenes'
 import { buyScene } from '../lib/shop'
 import { setMachineNight } from '../lib/hub-logic'
 import type { SceneId, TrainingDirection } from '../lib/types'
@@ -47,7 +47,7 @@ let save: GameSave = migrateSave({
 if (process.env.SIM_THEME) save = { ...save, player: { ...save.player, storeTheme: process.env.SIM_THEME, storeThemeDay: 1 } }
 save = { ...save, dailyGuests: rollDailyGuests(getGuestCapacity(1), 0, [], { day: 1, girls: save.girls, theme: save.player.storeTheme ?? null }) }
 
-const stats = { upkeep: 0, sceneUses: {} as Record<string, number>, awakenings: [] as string[], peakOb: [] as string[], punish: 0, sats: [] as number[], serviceIncome: 0, services: 0, trainings: 0, rests: 0, idle: 0, tiers: {} as Record<string, number>, upgrades: [] as string[], potions: 0, bought: 0, incomeByDay: [] as number[], svcByGirl: {} as Record<string, number>, drills: 0, invest: 0, early: [] as number[] }
+const stats = { upkeep: 0, board: 0, sceneUses: {} as Record<string, number>, awakenings: [] as string[], peakOb: [] as string[], punish: 0, sats: [] as number[], serviceIncome: 0, services: 0, trainings: 0, rests: 0, idle: 0, tiers: {} as Record<string, number>, upgrades: [] as string[], potions: 0, bought: 0, incomeByDay: [] as number[], svcByGirl: {} as Record<string, number>, drills: 0, invest: 0, early: [] as number[] }
 const firstAffordable: Record<string, number | undefined> = {}
 
 const DAYS = Number(process.env.SIM_DAYS ?? 30)
@@ -165,12 +165,13 @@ for (let day = 1; day <= DAYS; day++) {
     const idle = save.girls.filter((g) => !(save.appearedToday ?? []).includes(g.id)).sort((x, y) => x.obedience - y.obedience)[0]
     if (idle) { const r = setMachineNight(save, idle.id); if (r.ok) { save = r.save; stats.sceneUses['机械挂机'] = (stats.sceneUses['机械挂机'] ?? 0) + 1 } }
   }
-  stats.upkeep += Math.min(sceneUpkeep(save.player), save.player.gold)
   out(`D${String(day).padStart(2)} 金 ${String(save.player.gold).padStart(5)} (${save.player.gold - goldStart >= 0 ? '+' : ''}${save.player.gold - goldStart}) 声望 ${save.player.reputation ?? 0} 均体力 ${avgSt} ` +
     `设施 馆${save.player.level}/宿${save.player.dormLevel}/服${save.player.serviceRoomLevel}/调${save.player.trainingRoomLevel} 人 ${save.girls.length} ` +
     `| ${save.girls.map((g) => `${g.name}[体${g.stamina} 服${g.obedience} 淫${g.lewdness} 好${g.affection}${g.incident ? ' !' : ''}${g.awakened?.length ? ' ✦' + g.awakened.length : ''}${shadowScenes(g).length ? ' 影' : ''}]`).join(' ')}`)
   save = endDay(save, rng)
-  stats.incomeByDay.push(save.player.gold - goldStart)  // 含当晚维护费
+  stats.upkeep += save.lastDaySummary?.upkeep ?? 0
+  stats.board += save.lastDaySummary?.board ?? 0
+  stats.incomeByDay.push(save.player.gold - goldStart)  // 含当晚馆食与维护费
 }
 
 /** 特训价值：对今天每位客人，她练完后（跳过、常服）满意度的提升之和；取最大的人 × 技能 */
@@ -237,7 +238,7 @@ out(`评价分布 ${JSON.stringify(stats.tiers)}｜满意度 最低 ${Math.min(.
 out(`回头客 ${(save.regulars ?? []).length}，最终声望 ${save.player.reputation ?? 0}，最终金币 ${save.player.gold}`)
 out(`升级记录 ${stats.upgrades.join('，') || '无'}`)
 out(`首次买得起 ${JSON.stringify(firstAffordable)}`)
-out(`场景维护费合计 ${stats.upkeep}｜场景使用 ${JSON.stringify(stats.sceneUses)}｜觉醒 ${stats.awakenings.join('，') || '无'}｜阴影 ${save.girls.filter((g) => shadowScenes(g).length).map((g) => g.name).join('、') || '无'}`)
+out(`场景维护费合计 ${stats.upkeep}｜馆食合计 ${stats.board}｜场景使用 ${JSON.stringify(stats.sceneUses)}｜觉醒 ${stats.awakenings.join('，') || '无'}｜阴影 ${save.girls.filter((g) => shadowScenes(g).length).map((g) => g.name).join('、') || '无'}`)
 out(`最终技能 ${save.girls.map((g) => `${g.name}[${Object.entries(g.proficiency ?? {}).map(([k, v]) => `${k}${Math.floor(v as number)}`).join(' ')} ${g.inclination}]`).join(' ')}`)
 out(`最终服从 ${save.girls.map((g) => `${g.name}${g.obedience}`).join(' ')}｜平均好感 ${Math.round(save.girls.reduce((a, g) => a + g.affection, 0) / save.girls.length)}`)
 const inc = stats.incomeByDay

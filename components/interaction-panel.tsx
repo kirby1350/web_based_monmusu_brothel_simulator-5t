@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { StatBar } from '@/components/stat-bar'
 import { ImageDisplay } from '@/components/image-display'
 import { ChatEngine } from '@/components/chat-engine'
-import { lengthReminder } from '@/lib/prompt-context'
+import { lengthReminder, REPLY_LENGTH } from '@/lib/prompt-context'
 import { buildInteractionSystemPrompt, buildOpeningDialoguePrompt } from '@/lib/prompt-builder'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -218,6 +218,7 @@ export function InteractionPanel({ girl, player, settings, onClose, onGirlUpdate
                     onMessagesChange={setMessages}
                     settings={settings}
                     turnSuffix={lengthReminder('chat')}
+                    replyMax={REPLY_LENGTH.max}
                     className="flex-1 min-h-0"
                     placeholder={`和 ${girl.name} 说点什么…`}
                     onRememberUser={(t) => onGirlUpdated(recordQuote(girl, t, day ?? player.day))}

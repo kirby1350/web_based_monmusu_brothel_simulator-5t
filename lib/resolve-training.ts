@@ -1,3 +1,4 @@
+import { ESTRUS_LEWD, ESTRUS_STAMINA, hasBodyTrait } from './body-traits'
 import { expandProps, getTemplate } from './custom-props'
 import { canPunish } from './incidents'
 import { PUNISH_EXTRA_OBEDIENCE, PUNISH_EXTRA_M, PUNISH_M_AFFECTION } from './catalog'
@@ -229,6 +230,11 @@ export function resolveTraining(input: TrainingInput): TrainingResult {
   for (const id of props) if (!notes.some((n) => n.startsWith(PROP_NAME(id)))) notes.push(`${PROP_NAME(id)}：方向不对口，无效果`)
 
   if (girl.race === '精灵') notes.push('敏感：成长 ×1.25')
+  if (hasBodyTrait(girl, 'estrus')) {
+    delta.lewdness += ESTRUS_LEWD
+    stamina += ESTRUS_STAMINA
+    notes.push(`发情期：淫乱 +${ESTRUS_LEWD}，体力消耗 +${ESTRUS_STAMINA}`)
+  }
 
   const grown = applyDelta(girl, next, delta, profSkill)
   const newRank = grown.changes.find((c) => c.skill === profSkill && c.rankUp)?.rankUp

@@ -119,6 +119,12 @@ export function nightPlan(save: GameSave): NightRest[] {
   })
 }
 
+/** 每晚馆食：每人 15G，按在馆人数算，结束今天时和场景维护费一起扣（先扣馆食） */
+export const BOARD_PER_GIRL = 15
+export function boardCost(save: Pick<GameSave, 'girls'>): number {
+  return Math.max(0, save.girls.length) * BOARD_PER_GIRL
+}
+
 export function endDay(save: GameSave, rng: () => number = Math.random): GameSave {
   // 机械调教室夜间挂机：今天没出场的那一人，服从 +3、当晚体力恢复减半、记一次场景使用
   const nightId = machineNightTarget(save)
@@ -146,12 +152,17 @@ export function endDay(save: GameSave, rng: () => number = Math.random): GameSav
     if (aw.awakened.length) traitNotes.push(`${g.name}觉醒了${aw.awakened.map((id) => getBodyTrait(id)!.name).join('、')}（永久）`)
     return aw.girl
   })
-  // 调教场景维护费（扣到 0 为止）
-  const upkeep = sceneUpkeep(save.player)
-  const paid = Math.min(upkeep, Math.max(0, save.player.gold))
+  // 馆食按人数，再扣调教场景维护费；金币不够就扣到 0（馆食优先）
+  const boardDue = boardCost(save)
+  const upkeepDue = sceneUpkeep(save.player)
+  const gold = Math.max(0, save.player.gold)
+  const boardPaid = Math.min(boardDue, gold)
+  const upkeepPaid = Math.min(upkeepDue, gold - boardPaid)
+  const paid = boardPaid + upkeepPaid
   const charged: GameSave = paid ? { ...save, player: { ...save.player, gold: save.player.gold - paid } } : save
   const restNote = restSummary(save, plan)
-  const lastDaySummary = { ...buildDaySummary(charged, girls), ...(upkeep ? { upkeep: paid } : {}), ...(nightNote ? { night: nightNote } : {}), ...(restNote ? { rest: restNote } : {}), ...(traitNotes.length ? { bodyTraits: traitNotes.join('；') } : {}) }
+  // 小结的「支出」只算白天花掉的；馆食和维护费单独记，不并进 spent
+  const lastDaySummary = { ...buildDaySummary(save, girls), ...(upkeepPaid ? { upkeep: upkeepPaid } : {}), ...(boardPaid ? { board: boardPaid } : {}), ...(nightNote ? { night: nightNote } : {}), ...(restNote ? { rest: restNote } : {}), ...(traitNotes.length ? { bodyTraits: traitNotes.join('；') } : {}) }
   const next = { ...charged, currentDay: save.currentDay + 1, girls }
   return {
     ...charged,

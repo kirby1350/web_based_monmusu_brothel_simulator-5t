@@ -238,7 +238,74 @@ export function climaxSlipNote(reply: string, justClimaxed: string[], hasGuest =
   const guestSlip = hasGuest && !justClimaxed.includes('guest') && GUEST_CLIMAX_RE.test(text)
   const girlSlip = !justClimaxed.some((id) => id !== 'guest') && GIRL_CLIMAX_RE.test(text)
   if (!guestSlip && !girlSlip) return ''
-  return `\n（校正：上一段在没有到「高潮」档时写了${guestSlip ? '射精' : ''}${guestSlip && girlSlip ? '与' : ''}${girlSlip ? '她的高潮' : ''}。这一段请顺势圆回来——是差一点、被忍住或被拉回，不要再写；严格按【此刻的兴奋与快感】里的高潮闸门。）`
+  const what = `${guestSlip ? '射精' : ''}${guestSlip && girlSlip ? '与' : ''}${girlSlip ? '她的高潮' : ''}`
+  return `\n（校正：上一段在高潮闸门关闭时写了${what}，这是错误。这一段必须把那一下改写成「差一点、被忍住、被拉回」，不许接写射精、内射、灌精、潮吹、绝顶，也不许补写刚才没写完的高潮。闸门没点名的人，这一段谁都不许射。）`
+}
+
+/** 展示用的越界标记（插在正文末、数据块前）。玩家看得到，模型下一回合也会看见 */
+export const CLIMAX_SLIP_MARK = '（※ 这一段越过了高潮闸门，按「差一点、被拉回来」理解。）'
+const HIDDEN_BLOCK_RE = /<!--\s*(?:STATS|ACTIONS)\s*[:：][\s\S]*?-->/g
+
+export function markClimaxSlip(raw: string, justClimaxed: string[], hasGuest = true): string {
+  if (!climaxSlipNote(raw, justClimaxed, hasGuest) || raw.includes(CLIMAX_SLIP_MARK)) return raw
+  const blocks = raw.match(HIDDEN_BLOCK_RE) ?? []
+  const prose = raw.replace(HIDDEN_BLOCK_RE, '').trimEnd()
+  const body = `${prose}\n${CLIMAX_SLIP_MARK}`
+  return blocks.length ? `${body}\n${blocks.join('\n')}` : body
+}
+
+/**
+ * 正文超过 max 字（不计空白和数据块）时，按段落、再按句末截断，STATS/ACTIONS 原样接回。
+ * 没超则原样返回。
+ */
+export function fitProseLength(raw: string, max: number): { text: string; trimmed: boolean; kept: number } {
+  const count = (s: string) => s.replace(/\s/g, '').length
+  const blocks = raw.match(HIDDEN_BLOCK_RE) ?? []
+  const prose = raw.replace(HIDDEN_BLOCK_RE, '').trim()
+  const total = count(prose)
+  if (total <= max) return { text: raw, trimmed: false, kept: total }
+  const takeSentences = (paragraph: string, budget: number) => {
+    if (budget <= 0) return ''
+    const parts = paragraph.split(/(?<=[。！？])/)
+    let out = ''
+    let n = 0
+    for (const s of parts) {
+      const sn = count(s)
+      if (!sn) { out += s; continue }
+      if (n + sn > budget) break
+      out += s
+      n += sn
+    }
+    if (count(out) > 0) return out.trim()
+    let acc = ''
+    let k = 0
+    for (const ch of paragraph) {
+      if (!/\s/.test(ch)) {
+        if (k >= budget) break
+        k++
+      }
+      acc += ch
+    }
+    return acc.trim()
+  }
+  const keptParas: string[] = []
+  let n = 0
+  for (const p of prose.split(/\n+/).filter((x) => x.trim())) {
+    const pn = count(p)
+    if (n + pn <= max) { keptParas.push(p); n += pn; continue }
+    const partial = takeSentences(p, max - n)
+    if (partial) keptParas.push(partial)
+    break
+  }
+  const body = keptParas.join('\n\n').trim()
+  const text = blocks.length ? `${body}\n${blocks.join('\n')}` : body
+  return { text, trimmed: true, kept: count(body) }
+}
+
+/** 上一段被本地截断：下一回合不要把被切掉的后半接回来 */
+export function overLengthNote(kept: number, style: ProseStyle = 'standard'): string {
+  const { min, max } = style === 'dense' ? DENSE_LENGTH : REPLY_LENGTH
+  return `\n（校正：上一段超过 ${max} 字，已在句末截到约 ${kept} 字。被截掉的后半不要接回来，这一段重新起笔，自己停在 ${min}–${max} 字。）`
 }
 
 /** 服装行：换了店里的服装 → 用目录里的描写取代她的常服；只加丝袜 → 常服 + 丝袜描写；什么都没换 → 她的常服 */

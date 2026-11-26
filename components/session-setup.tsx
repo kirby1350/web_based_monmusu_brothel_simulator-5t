@@ -9,7 +9,7 @@ import { CustomProp, GameSave, Guest, MonstGirl, OutfitId, StockingId, TrainingD
 import { TRAINING_SCENES, getScene, sceneReaction, recentUses, hasShadow, fetishProgress, FETISH_THRESHOLD, REACTION_LABEL, shadowLevel, provokeBlock, provokeEffect, SKIP_PROVOKE_CHANCE, PROVOKE_STAMINA } from '@/lib/scenes'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { OUTFITS, STOCKINGS, getPlaySlots, getSkillRank, getSensitivityLevel, TRAINING_PROPS, SCULPT_POTIONS, COMMON_ZONES, RACE_ZONE_NAMES, RACE_TRAITS, itemIconPath, playIconPath } from '@/lib/catalog'
+import { OUTFITS, STOCKINGS, getPlaySlots, getSkillRank, getSensitivityLevel, sensitivityLevelOf, TRAINING_PROPS, SCULPT_POTIONS, COMMON_ZONES, RACE_ZONE_NAMES, RACE_TRAITS, itemIconPath, playIconPath } from '@/lib/catalog'
 import { ItemIcon } from '@/components/item-icon'
 import { getTemplate } from '@/lib/custom-props'
 import { canPunish } from '@/lib/incidents'
@@ -138,6 +138,7 @@ export function SessionSetup({ save, onSkip, onLive }: SessionSetupProps) {
                 const main = guest ? getMainService(guest) : null
                 const rank = main ? getSkillRank(g, main) : undefined
                 const sens = main ? g.sensitivities?.[MAIN_ZONE[main]] : undefined
+                const sensLv = sens !== undefined ? sensitivityLevelOf(g, sens) : undefined
                 const st = g.stamina ?? 100
                 return (
                   <button key={g.id} onClick={() => { if (g.id !== girlId) { setFlowChoice(null); setStepEdits({}); setPlaySteps({}) } setGirlId(g.id); setPartnerIds((cur) => cur.filter((x) => x !== g.id)) }} data-testid={`pick-girl-${g.name}`}
@@ -153,7 +154,7 @@ export function SessionSetup({ save, onSkip, onLive }: SessionSetupProps) {
                       <p className="text-[10px] text-muted-foreground">
                         体力 {st} · 服从 {g.obedience}
                         {main && <> · {main} {rank ?? '未学'} {profShow((g.proficiency ?? proficiencyFromLegacy(g))[main])}</>}
-                        {main && sens !== undefined && <> · {MAIN_ZONE[main]} {getSensitivityLevel(sens)}</>}
+                        {main && sensLv && <> · {MAIN_ZONE[main]} {sensLv}{sens !== undefined && sensLv !== getSensitivityLevel(sens) ? '（体质）' : ''}</>}
                       </p>
                     </div>
                     {!canSkipService(g) && <span className="text-[9px] text-rose-400/80 shrink-0">服从不足，不能跳过</span>}

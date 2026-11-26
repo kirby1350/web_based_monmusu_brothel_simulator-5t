@@ -11,6 +11,7 @@ import { sceneRiskIncident } from './scenes'
 import { recordService, recordTraining } from './girl-memory'
 import { growProficiency, SERVICE_PROF_CAP, type ProfChange, type Proficiency } from './proficiency'
 import { PARTNER_PROF_MULT } from './multi-service'
+import { ESTRUS_LEWD, hasBodyTrait } from './body-traits'
 
 /** 预览：收入区间（亲自上场最差到最好的大致范围）与体力 */
 export function previewService(input: Omit<ServiceInput, 'skip'> & { partners?: import('./types').MonstGirl[] }) {
@@ -73,6 +74,7 @@ export function applyServiceToSave(
       proficiency: pg.girl.proficiency, inclination: pg.girl.inclination,
       stamina: st, exhausted: st === 0 ? true : g.exhausted,
       affection: Math.min(100, g.affection + result.affectionDelta),
+      lewdness: Math.min(100, g.lewdness + (hasBodyTrait(g, 'estrus') ? ESTRUS_LEWD : 0)),
     }
   }
   const appearedAll = [girlId, ...partnerIds].reduce((acc, id) => acc.includes(id) ? acc : [...acc, id], appeared)
@@ -93,6 +95,7 @@ export function applyServiceToSave(
         stamina: after,
         exhausted: after === 0 ? true : g.exhausted,
         affection: Math.min(100, g.affection + result.affectionDelta),
+        lewdness: Math.min(100, g.lewdness + (result.lewdnessDelta ?? 0)),
         ...(incident ? { incident } : {}),
       }),
       actionsUsedToday: Math.min(MAX_ACTIONS_PER_DAY, (save.actionsUsedToday ?? 0) + 1),

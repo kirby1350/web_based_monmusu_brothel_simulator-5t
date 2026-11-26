@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { GameSave } from './types'
 import { migrateSave, importSaveJson } from './migrate-save'
-import { endDay } from './hub-logic'
+import { endDay, BOARD_PER_GIRL } from './hub-logic'
 import { applyServiceToSave, applyTrainingToSave } from './settle-session'
 import { resolveService } from './resolve-service'
 import { resolveTraining } from './resolve-training'
@@ -26,6 +26,8 @@ test('结束今天生成小结：收入、场次评价、最佳、潜在回头�
   assert.equal(d.day, 3)
   assert.equal(d.income, r1.reward + r2.reward)
   assert.equal(d.spent, 100)
+  assert.equal(d.board, 2 * BOARD_PER_GIRL)
+  assert.equal(n.player.gold, s.player.gold - 2 * BOARD_PER_GIRL)
   assert.equal(Object.values(d.tiers).reduce((a, b) => a + b, 0), 2)
   assert.equal(d.best?.sat, Math.max(r1.satisfaction, r2.satisfaction))
   for (const r of d.regulars) assert.ok(r.rolled || r.sat >= NEAR_REGULAR_SAT)

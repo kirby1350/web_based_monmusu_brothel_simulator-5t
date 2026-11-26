@@ -50,7 +50,8 @@ import { createServiceSession } from './game-engine'
 import { fxPlayer, fxGuest } from './prompt-fixtures'
 import { buildStepContext, STEP_INTENSITY } from './live-steps'
 import { heatPromptBlock, climaxGateLine, initHeat } from './arousal'
-import { climaxSlipNote } from './prompt-context'
+import { climaxSlipNote, markClimaxSlip, fitProseLength, overLengthNote, CLIMAX_SLIP_MARK } from './prompt-context'
+import { parseStatsFromReply, parseActionsFromReply } from './game-engine'
 
 const svc = (o: Parameters<typeof buildServiceSystemPrompt>[4] = {}, girls = [makeGirl()], guest = fxGuest()) =>
   buildServiceSystemPrompt(fxPlayer, createServiceSession('service', girls, { guest }), 'standard', undefined, o)
@@ -85,12 +86,44 @@ test('2. 每一步的强度上限进提示词：迎客/挑逗/前戏不插入，
 
 test('2. 本地回看：未到高潮档却写了射精/潮吹 → 下一回合校正；到档或只是濒临不校正', () => {
   assert.match(climaxSlipNote('他低吼一声，一股股滚烫的精液射进了她的深处。', []), /校正.*射精/)
+  assert.match(climaxSlipNote('他低吼一声，一股股滚烫的精液射进了她的深处。', []), /不许/)
   assert.match(climaxSlipNote('她浑身痉挛，潮吹了一地。', ['guest']), /她的高潮/)
   assert.equal(climaxSlipNote('他低吼一声，射进了她的深处。', ['guest']), '')
   // walk26 里的误报：邀请/濒临不算
   assert.equal(climaxSlipNote('「啊、啊、要、要射了！」「客人，请射出来吧！全部、全部射在我身上哦♪」', []), '')
   assert.equal(climaxSlipNote('「要去了……还不行……」她咬着唇忍住，他也在射精的边缘死死忍着。', []), '')
   assert.equal(climaxSlipNote('正文<!--STATS:{"内射":1}-->', []), '')
+})
+
+test('2. 越界标记插在数据块前，不挡住 STATS；截断保住数据块，超长不再报偏短', () => {
+  const stats = '<!--STATS:{"girls":{"千雪":{"pleasure":4,"stamina":-8}},"satisfaction":3}-->'
+  const actions = '<!--ACTIONS:["靠近","按住","她自己凑上来"]-->'
+  const slip = `他低吼一声，一股股滚烫的精液射进了她的深处。\n${stats}\n${actions}`
+  const marked = markClimaxSlip(slip, [])
+  assert.ok(marked.includes(CLIMAX_SLIP_MARK))
+  assert.ok(marked.indexOf(CLIMAX_SLIP_MARK) < marked.indexOf('<!--STATS'))
+  assert.equal(parseStatsFromReply(marked)?.satisfactionDelta, 3)
+  assert.deepEqual(parseActionsFromReply(marked), ['靠近', '按住', '她自己凑上来'])
+  assert.equal(markClimaxSlip(marked, []), marked)
+  assert.match(climaxSlipNote(marked, []), /射精/)
+  const short = `只有一句。\n${stats}`
+  assert.equal(fitProseLength(short, 500).text, short)
+  assert.equal(fitProseLength(short, 500).trimmed, false)
+  const long = `${'甲。'.repeat(400)}\n${stats}\n${actions}`
+  const fit = fitProseLength(long, 500)
+  assert.equal(fit.trimmed, true)
+  assert.ok(fit.kept <= 500 && fit.kept > 0)
+  assert.equal(parseStatsFromReply(fit.text)?.girls['千雪'].pleasureDelta, 4)
+  assert.deepEqual(parseActionsFromReply(fit.text), ['靠近', '按住', '她自己凑上来'])
+  const cut = fitProseLength(`${'甲。'.repeat(200)}他低吼一声，一股股滚烫的精液射进了她的深处。${stats}`, 300)
+  assert.equal(cut.trimmed, true)
+  assert.equal(climaxSlipNote(cut.text, []), '')
+  const keptSlip = fitProseLength(`他低吼一声，一股股滚烫的精液射进了她的深处。${'甲。'.repeat(400)}${stats}`, 200)
+  assert.match(climaxSlipNote(keptSlip.text, []), /射精/)
+  const next = cut.trimmed ? overLengthNote(cut.kept, 'dense') : ''
+  assert.match(next, /不要接回来/)
+  assert.match(next, /800–1200/)
+  assert.doesNotMatch(next, /偏短/)
 })
 
 import { outfitDescLine, outfitCommentLine } from './prompt-context'

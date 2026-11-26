@@ -110,6 +110,14 @@ export function awakenBodyTraits(g: MonstGirl, day: number): { girl: MonstGirl; 
 
 // ─── 客人偏好 / 结算 ──────────────────────────────────────────────────────────
 export const BODY_GREET_BONUS = 4
+/** 乳量增大：结算时胸围临时 +10（不改存档三围，胸侍/乳交/巨乳贫乳判定都吃这个数） */
+export const BIGBUST_CM = 10
+/** 发情期：本场体力额外消耗、淫乱额外成长（不乘房间倍率） */
+export const ESTRUS_STAMINA = 8
+export const ESTRUS_LEWD = 2
+export function effectiveBust(g: Pick<MonstGirl, 'bust' | 'race' | 'bodyTraits'>): number {
+  return (g.bust ?? 0) + (hasBodyTrait(g, 'bigbust') ? BIGBUST_CM : 0)
+}
 /** 客人偏好的体质：约两成客人有 */
 export const BODY_PREF_CHANCE = 0.2
 export function rollPrefBody(rng: () => number): BodyTraitId | undefined {

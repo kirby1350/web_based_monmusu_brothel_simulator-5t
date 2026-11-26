@@ -1,5 +1,5 @@
 // 接客结算（纯函数）：五步标准流程 + 额外 play → 满意度 / 档位 / 收入 / 体力
-import { TRAIT_PLAYS, traitPlayAvailable, bodyPrefHit, BODY_GREET_BONUS, getBodyTrait } from './body-traits'
+import { TRAIT_PLAYS, traitPlayAvailable, bodyPrefHit, BODY_GREET_BONUS, getBodyTrait, effectiveBust, hasBodyTrait, ESTRUS_STAMINA, ESTRUS_LEWD, BIGBUST_CM } from './body-traits'
 import { fetishMatchesGuest, fetishName, FETISH_GREET_BONUS } from './scenes'
 import { regularBonus } from './girl-memory'
 import { SERVICE_PROF_MAIN, SERVICE_PROF_SIDE, SERVICE_PROF_LIVE_MULT, type Proficiency } from './proficiency'
@@ -7,7 +7,7 @@ import type { Guest, MonstGirl, OutfitId, SensitivityZone, ServingSkill, SkillKe
 import {
   GREET_HOSTING_SCORE, STEP_SCORE, STEP_MAX, SKILL_RANK_BONUS, PLAY_SCORE, PLAYS, RACE_PLAYS, SKIP_MATCH_BONUS, racePlayMatched, PlayDef, WRONG_SIDE_PLAY_PENALTY,
   OUTFITS, STOCKINGS, RACE_TRAITS, getPlaySlots, getGuestProfile, getSkillRank, getInclination,
-  getSensitivityLevel, SENSITIVITY_STEP_MOD, SENSITIVITY_STAMINA_MOD, SKIP_SERVICE_STAMINA,
+  getSensitivityLevel, sensitivityLevelOf, SENSITIVITY_STEP_MOD, SENSITIVITY_STAMINA_MOD, SKIP_SERVICE_STAMINA,
   SKIP_OBEDIENCE_MIN, DRAGON_SKIP_OBEDIENCE_MULT, ANAL_UNLOCK, OUTFIT_GREET_BONUS, OUTFIT_GREET_MISMATCH,
 } from './catalog'
 import { getSatisfactionTier, calcServiceReward, type SatisfactionTier } from './game-engine'
@@ -68,6 +68,8 @@ export interface ServiceResult {
   satisfactionBonus: number
   raceNotes: string[]
   affectionDelta: number
+  /** 发情期等体质带来的淫乱成长（不乘任何倍率） */
+  lewdnessDelta: number
   summary: string
   /** 多人服务：默契加成（已算进 satisfaction）、明细、每位协同的体力消耗 */
   synergy?: number
@@ -90,20 +92,20 @@ const clampStep = (n: number) => Math.max(0, Math.min(STEP_MAX, n))
 function zoneMod(girl: MonstGirl, zone?: SensitivityZone): number {
   if (!zone) return 0
   const v = girl.sensitivities?.[zone]
-  return v === undefined ? 0 : SENSITIVITY_STEP_MOD[getSensitivityLevel(v)]
+  return v === undefined ? 0 : SENSITIVITY_STEP_MOD[sensitivityLevelOf(girl, v)]
 }
 
 const MAIN_ZONE: Record<'口侍' | '胸侍' | '身侍', SensitivityZone> = { 口侍: '唇舌', 胸侍: '乳房', 身侍: '小穴' }
 
-function bustBonus(girl: MonstGirl) { return Math.max(0, Math.min(6, Math.floor(((girl.bust ?? 0) - 85) / 5))) }
+function bustBonus(girl: MonstGirl) { return Math.max(0, Math.min(6, Math.floor((effectiveBust(girl) - 85) / 5))) }
 function hipBonus(girl: MonstGirl) { return Math.max(0, Math.min(5, Math.floor(((girl.hip ?? 0) - 88) / 5))) }
 
 const BEAST_RACES = ['猫娘', '犬娘', '狐娘', '兔娘', '牛娘', '狼娘']
 
 export function traitMatched(guest: Guest, girl: MonstGirl): boolean {
   switch (guest.prefTrait) {
-    case '巨乳': return (girl.bust ?? 0) >= 95
-    case '贫乳': return (girl.bust ?? 0) > 0 && (girl.bust ?? 0) <= 82
+    case '巨乳': return effectiveBust(girl) >= 95
+    case '贫乳': return effectiveBust(girl) > 0 && effectiveBust(girl) <= 82
     case '丰臀': return (girl.hip ?? 0) >= 95
     case '兽耳': return BEAST_RACES.includes(girl.race)
     default: return false
@@ -133,7 +135,7 @@ export function getAvailablePlays(girl: MonstGirl, guest: Guest): PlayDef[] {
     if (p.source === 'race') return p.race === girl.race
     if (p.source === 'M性') return inc === '两面' || (inc === 'M' && !!getSkillRank(girl, 'M性'))
     if (p.source === 'S性') return inc === '两面' || (inc === 'S' && !!getSkillRank(girl, 'S性'))
-    if (p.id === 'paizuri' && (girl.bust ?? 0) < 80) return false
+    if (p.id === 'paizuri' && effectiveBust(girl) < 80) return false
     return !!getSkillRank(girl, p.source)
   }).filter((p) => p.zone !== '后庭' || (girl.sensitivities?.['后庭'] ?? 0) >= ANAL_UNLOCK)
 }
@@ -305,13 +307,23 @@ export function resolveService(input: ServiceInput): ServiceResult {
   const zones = [...steps.map((s) => s.zone), ...plays.map((p) => p.zone)].filter((z): z is SensitivityZone => !!z)
   const order = ['迟钝', '普通', '敏感', '弱点'] as const
   let top: (typeof order)[number] | null = null
+  let sensitiveBumped = false
   for (const z of zones) {
     const v = girl.sensitivities?.[z]
     if (v === undefined) continue
-    const lv = getSensitivityLevel(v)
+    const lv = sensitivityLevelOf(girl, v)
     if (top === null || order.indexOf(lv) > order.indexOf(top)) top = lv
+    if (hasBodyTrait(girl, 'sensitive') && lv !== getSensitivityLevel(v)) sensitiveBumped = true
   }
+  if (sensitiveBumped) raceNotes.push('敏感体质：本场敏感档上浮一档')
   let staminaExtra = top ? SENSITIVITY_STAMINA_MOD[top] : 0
+  let lewdnessDelta = 0
+  if (hasBodyTrait(girl, 'estrus')) {
+    staminaExtra += ESTRUS_STAMINA
+    lewdnessDelta += ESTRUS_LEWD
+    raceNotes.push(`发情期：体力消耗 +${ESTRUS_STAMINA}，淫乱 +${ESTRUS_LEWD}`)
+  }
+  if (hasBodyTrait(girl, 'bigbust')) raceNotes.push(`乳量增大：胸围按 +${BIGBUST_CM} 计算`)
   let staminaMult = 1
   if (girl.race === '兔娘' && (input.girlSessionsToday ?? 0) >= 1) { staminaMult *= 0.75; raceNotes.push('持久：第二场体力消耗 ×0.75') }
   if ((girl.race === '鬼娘' || girl.race === '狼娘') && main !== '身侍') { staminaExtra -= 10; raceNotes.push(`${girl.race === '鬼娘' ? '怪力' : '野性'}：体力消耗 −10`) }
@@ -331,7 +343,7 @@ export function resolveService(input: ServiceInput): ServiceResult {
     steps, standardScore, plays, playScore, outfitMatched,
     satisfaction, tier, reward, staminaCost,
     staminaExtra, staminaMult, staminaRefund, satisfactionBonus, matchBonus, matchPotential, matchParts, raceNotes,
-    affectionDelta: 1,
+    affectionDelta: 1, lewdnessDelta,
     summary: buildServiceSummary(girl.name, guest.name, tier.key, plays.length),
     memoryDetail: serviceDetailLine(girl.name, guest.name, {
       satisfaction, tierLabel: tier.label, outfitMatched, plays: plays.map((p) => p.name), steps,

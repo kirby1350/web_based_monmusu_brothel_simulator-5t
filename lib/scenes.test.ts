@@ -9,7 +9,7 @@ import {
 import { resolveTraining, resolveLiveTraining } from './resolve-training'
 import { buyScene } from './shop'
 import { applyTrainingToSave } from './settle-session'
-import { endDay, setMachineNight } from './hub-logic'
+import { endDay, setMachineNight, BOARD_PER_GIRL } from './hub-logic'
 import { resolveService } from './resolve-service'
 import { trainingContext, girlStateCard, contextImageTags } from './prompt-context'
 import { buildServiceSystemPrompt } from './prompt-builder'
@@ -120,12 +120,14 @@ test('结算写档：声望、风险事件只在有风险时掷骰', () => {
   assert.ok(sceneRiskIncident('hypnosis', g, g, 5, () => 0.01)); assert.equal(sceneRiskIncident('hypnosis', g, g, 5, () => 0.5), null)
 })
 
-test('结束今天：扣维护费、挂机服从 +3 与体力减半、写进小结', () => {
+test('结束今天：先扣馆食再扣维护费、挂机服从 +3 与体力减半、写进小结', () => {
   const s = { ...mkSave({ ownedScenes: ['machine', 'dungeon'], gold: 100, dormLevel: 1 }, [human({ id: 'a', stamina: 40 }), human({ id: 'b', stamina: 40 })]) }
   const m = setMachineNight(s, 'a'); assert.ok(m.ok)
   // 行动用满、b 出场了：b 只有宿舍恢复；a 挂机减半
   const n = endDay({ ...(m as { save: GameSave }).save, actionsUsedToday: 3, appearedToday: ['b'] }, () => 0.99)
-  assert.equal(n.player.gold, 97)
+  // 2 人馆食，再扣场景维护 3
+  assert.equal(n.player.gold, 100 - 2 * BOARD_PER_GIRL - 3)
+  assert.equal(n.lastDaySummary?.board, 2 * BOARD_PER_GIRL)
   assert.equal(n.lastDaySummary?.upkeep, 3)
   const a = n.girls.find((g) => g.id === 'a')!, b = n.girls.find((g) => g.id === 'b')!
   assert.equal(a.obedience, 38 + 3); assert.equal(a.stamina, 40 + 12); assert.equal(b.stamina, 40 + 25)
@@ -134,10 +136,18 @@ test('结束今天：扣维护费、挂机服从 +3 与体力减半、写进小�
   // 出场过的人不能挂；没机械室不能挂；金币不够扣到 0
   assert.equal(setMachineNight({ ...s, appearedToday: ['a'] }, 'a').ok, false)
   assert.equal(setMachineNight(mkSave(), 'qx').ok, false)
-  assert.equal(endDay(mkSave({ ownedScenes: ['altar'], gold: 1 }), () => 0.99).player.gold, 0)
-  // 没有场景：不扣钱、小结不带 upkeep
+  const broke = endDay(mkSave({ ownedScenes: ['altar'], gold: 1 }), () => 0.99)
+  assert.equal(broke.player.gold, 0)
+  assert.equal(broke.lastDaySummary?.board, 1)
+  assert.equal(broke.lastDaySummary?.upkeep, undefined)
+  // 金币只够馆食：维护费整笔让路，扣到 0
+  const tight = endDay(mkSave({ ownedScenes: ['machine', 'dungeon'], gold: 20 }, [human({ id: 'a' }), human({ id: 'b', name: '乙' })]), () => 0.99)
+  assert.equal(tight.player.gold, 0)
+  assert.equal(tight.lastDaySummary?.board, 20)
+  assert.equal(tight.lastDaySummary?.upkeep, undefined)
+  // 没有场景：仍扣 1 人馆食，小结不带 upkeep
   const plain = endDay(mkSave({ gold: 100 }), () => 0.99)
-  assert.equal(plain.player.gold, 100); assert.equal(plain.lastDaySummary?.upkeep, undefined)
+  assert.equal(plain.player.gold, 100 - BOARD_PER_GIRL); assert.equal(plain.lastDaySummary?.board, BOARD_PER_GIRL); assert.equal(plain.lastDaySummary?.upkeep, undefined)
   assert.equal(sceneUpkeep({ ...fxPlayer, ownedScenes: ['altar', 'onsen'] }), 4)
 })
 

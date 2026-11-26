@@ -18,6 +18,8 @@ export interface DaySummary {
   stats: { girl: string; ob: number; lw: number; aff: number }[]
   /** 调教场景维护费（结束今天时扣） */
   upkeep?: number
+  /** 馆食（在馆每人每晚，结束今天时先于维护费扣） */
+  board?: number
   /** 机械调教室夜间挂机 */
   night?: string
   /** 休养加成说明（UX 6） */

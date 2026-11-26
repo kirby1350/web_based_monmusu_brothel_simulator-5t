@@ -1,5 +1,5 @@
 // 经营目录：技能、play、衣橱、道具、种族特技、敏感带、设施价格（TODO.md 已定数值）
-import { TRAIT_PLAYS } from './body-traits'
+import { TRAIT_PLAYS, hasBodyTrait } from './body-traits'
 import type {
   DesireKind, DesireService, Guest, Inclination, MonstGirl, OutfitId, OutfitPref,
   SensitivityLevel, SensitivityZone, ServingSkill, SkillKey, SkillRank, StockingId,
@@ -258,6 +258,13 @@ export function getSensitivityLevel(value: number): SensitivityLevel {
   if (value >= 40) return '敏感'
   if (value <= 20) return '迟钝'
   return '普通'
+}
+const SENSITIVITY_LADDER: SensitivityLevel[] = ['迟钝', '普通', '敏感', '弱点']
+/** 敏感体质：本场用到的敏感档上浮一档（弱点封顶）。角色卡上的原始数值不变 */
+export function sensitivityLevelOf(girl: Pick<MonstGirl, 'race' | 'bodyTraits'>, value: number): SensitivityLevel {
+  const lv = getSensitivityLevel(value)
+  if (!hasBodyTrait(girl, 'sensitive')) return lv
+  return SENSITIVITY_LADDER[Math.min(SENSITIVITY_LADDER.length - 1, SENSITIVITY_LADDER.indexOf(lv) + 1)]
 }
 export const SENSITIVITY_STEP_MOD: Record<SensitivityLevel, number> = { 迟钝: -2, 普通: 0, 敏感: 3, 弱点: 5 }
 export const SENSITIVITY_STAMINA_MOD: Record<SensitivityLevel, number> = { 迟钝: -5, 普通: 0, 敏感: 8, 弱点: 15 }

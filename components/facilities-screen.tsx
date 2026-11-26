@@ -7,7 +7,7 @@ import { GameSave } from '@/lib/types'
 import { BottomSheet } from '@/components/bottom-sheet'
 import { upgradeServiceRoom, upgradeTrainingRoom } from '@/lib/shop'
 import { getGirlCapacity, getGuestCapacity, getUpgradeCost } from '@/lib/game-engine'
-import { upgradeDorm, getDormInfo, setBestBed, setMachineNight, bannerPath, shortfallText, upgradeChangeText, type FacilityKey } from '@/lib/hub-logic'
+import { upgradeDorm, getDormInfo, setBestBed, setMachineNight, bannerPath, shortfallText, upgradeChangeText, boardCost, BOARD_PER_GIRL, type FacilityKey } from '@/lib/hub-logic'
 import { getScene, sceneUpkeep, ownsScene, MACHINE_NIGHT_OBEDIENCE, DIRECTION_LABEL } from '@/lib/scenes'
 import { SERVICE_ROOM_UPGRADE_COSTS, TRAINING_ROOM_UPGRADE_COSTS, getUpgradeCostFor, getPlaySlots, TRAINING_ROOM_MULT, TRAINING_ROOM_PROP_SLOTS } from '@/lib/catalog'
 import { cn } from '@/lib/utils'
@@ -72,6 +72,7 @@ export function FacilitiesScreen({ save, onSaveChange, onOpenScenes }: { save: G
       {notice && <div className="mx-4 mt-2 bg-primary/10 border border-primary/30 rounded-lg px-3 py-1.5 text-xs text-primary" data-testid="notice">{notice}</div>}
 
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+        <p className="text-[10px] text-muted-foreground" data-testid="board-cost">馆食 {girls.length} 人 × {BOARD_PER_GIRL} G = {boardCost(save)} G/晚（结束今天时扣）</p>
         <div className="grid grid-cols-2 gap-2">
           {card('brothel', Crown, '娼馆', `魔物娘 ${girls.length}/${getGirlCapacity(level)} · 每日客人 ${getGuestCapacity(level)}`)}
           {card('dorm', BedDouble, `宿舍 · ${dorm.name}`, `每晚体力 +${dorm.nightly}${dorm.clearsExhaustion ? '，解除疲惫' : ''}${dorm.bestBedBonus ? `，指定一人再 +${dorm.bestBedBonus}` : ''}`)}
