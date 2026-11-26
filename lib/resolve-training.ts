@@ -12,7 +12,7 @@ import {
 import type { MonstGirl, OutfitId, SensitivityZone, SkillKey, SkillRank, TrainingDirection } from './types'
 import {
   SCULPT_POTIONS, SCULPT_BOUNDS, TRAINING_ROOM_MULT, TRAINING_ROOM_PROP_SLOTS,
-  SKIP_OBEDIENCE_MIN, TRAINING_PROPS, MAX_STAMINA, COMMON_ZONES, SENSITIVITY_DEFAULT, outfitName,
+  SKIP_OBEDIENCE_MIN, TRAINING_PROPS, MAX_STAMINA, COMMON_ZONES, SENSITIVITY_DEFAULT, RACE_ZONE_NAMES, outfitName,
 } from './catalog'
 import {
   growProficiency, profDimTraining, PROF_MAX, DRILL_PROF_GAIN, DRILL_PROF_BONUS, MS_PROF_GAIN, MS_PROF_EXTRA, SENSITIZE_PROF_GAIN, ZONE_SKILL,
@@ -27,6 +27,91 @@ export const TRAINING_DIRECTIONS: { key: TrainingDirection; label: string; hint:
   { key: 'sensitize', label: '敏感开发', hint: '一条敏感带 +10，对应技能 +5' },
   { key: 'punish', label: '惩罚', hint: '驯服效果 + 服从 +3、M性 +4；处理掉事件' },
 ]
+
+// ─── 亲自调教三阶段定义（P2） ──────────────────────────────────────────────────
+
+export interface TrainingStageDef {
+  key: 'probe' | 'breakthrough' | 'imprint'
+  label: string
+  cap: string
+}
+
+export const TRAINING_STAGES: TrainingStageDef[] = [
+  {
+    key: 'probe',
+    label: '施压试探',
+    cap: '本阶段以姿态命令、眼神威压、展示器具或边缘试探为主（摆出羞耻姿势、轻刮敏感边缘、检查身体反应），摸清她的顺从度与底线，暂不直接推到绝顶。',
+  },
+  {
+    key: 'breakthrough',
+    label: '破防深入',
+    cap: '本阶段全面动用所选调教方向、道具与场景机关，正面瓦解她的羞耻或逞强防线，深入开发目标敏感带或高强度打磨侍奉技艺。',
+  },
+  {
+    key: 'imprint',
+    label: '刻印余韵',
+    cap: '本阶段将刺激推至顶点并在余韵中完成心理刻印（令她亲口复诵规矩、承认身体变化或依偎臣服），为整场调教收束余音。',
+  },
+]
+
+export const TRAINING_STAGE_ACTIONS: Record<TrainingDirection, [string, string, string]> = {
+  tame: ['命令她双膝跪好抬头直视', '收紧拘束逐寸施压立规矩', '松开束缚抚摸发顶赐下余温'],
+  release: ['解开外襟引她主动贴近', '停在边缘逼她亲口索求', '纵容她缠紧腰身尽情索取'],
+  sculpt: ['掌心温开塑形药膏涂抹', '顺着曲线深揉让药力吃透', '揽她在镜前端详新塑身段'],
+  drill: ['示范手势纠正她起手姿态', '加快节奏打磨吞吐与配合', '点评细节让她复盘身体记忆'],
+  sensitize: ['指尖隔着毫厘轻扫敏感边缘', '抵住目标弱点反复研磨开发', '轻抚微颤的敏感处平复余韵'],
+  punish: ['点明过错命她摆好受罚姿势', '落下责罚逼她红着眼认错', '拭去泪痕将发抖的她揽入怀'],
+}
+
+export function buildTrainingStageContext(opts: {
+  direction: TrainingDirection
+  stageIndex: number
+  props?: string[]
+  availableProps?: string[]
+}): string {
+  const idx = Math.max(0, Math.min(TRAINING_STAGES.length - 1, opts.stageIndex))
+  const st = TRAINING_STAGES[idx]
+  const action = TRAINING_STAGE_ACTIONS[opts.direction][idx]
+  const propNames = (opts.props ?? []).map(PROP_NAME)
+  const availNames = (opts.availableProps ?? []).map(PROP_NAME)
+  return [
+    `【当前调教阶段：第 ${idx + 1}/3 段「${st.label}」】`,
+    `推荐切入：${action}`,
+    `【这一步的强度上限】${st.cap}`,
+    propNames.length ? `已上场道具：${propNames.join('、')}（叙述中须实际落到她身上）` : '',
+    availNames.length ? `手边备选道具：${availNames.join('、')}` : '',
+  ].filter(Boolean).join('\n')
+}
+
+const DIRECTION_KEYWORDS: Record<TrainingDirection, string[]> = {
+  tame: ['跪', '命令', '规矩', '听话', '服从', '绑', '锁', '鞭', '不许动', '主人', '馆主'],
+  release: ['主动', '自己动', '求', '想要', '索取', '放开', '骑', '缠', '诱惑', '勾引'],
+  sculpt: ['揉', '药', '膏', '胸', '腰', '臀', '曲线', '镜', '推拿', '按'],
+  drill: ['练', '教', '姿势', '节奏', '含', '吞', '夹', '手', '伺候', '技巧', '重来'],
+  sensitize: ['敏感', '耳', '乳', '阴蒂', '小穴', '后庭', '尾', '角', '翼', '鳞', '轻扫', '研磨', '颤'],
+  punish: ['罚', '错', '打', '鞭', '认错', '反省', '规矩', '求饶', '不敢'],
+}
+
+/** 判定玩家本回合行动是否命中本次调教的主题（方向 / 目标敏感带 / 特训技能 / 道具 / 场景） */
+export function trainingTopicHit(text: string, input: Pick<TrainingInput, 'girl' | 'direction' | 'zone' | 'skill' | 'props' | 'customProps' | 'scene'>): boolean {
+  const t = text.trim()
+  if (!t) return false
+  if (DIRECTION_KEYWORDS[input.direction].some((k) => t.includes(k))) return true
+  if (input.zone) {
+    const zName = input.zone === '种族' ? (RACE_ZONE_NAMES[input.girl.race] ?? '尾') : input.zone
+    if (t.includes(zName) || (input.zone === '乳房' && /奶|胸|乳/.test(t)) || (input.zone === '小穴' && /穴|屄|下面|腿间/.test(t)) || (input.zone === '唇舌' && /嘴|舌|吻|口/.test(t))) return true
+  }
+  if (input.skill && (t.includes(input.skill) || (input.skill === '口侍' && /口|舌|吞|含|深喉/.test(t)) || (input.skill === '胸侍' && /乳|胸|奶|夹/.test(t)) || (input.skill === '身侍' && /腰|臀|骑|插|动/.test(t)))) return true
+  for (const id of input.props ?? []) {
+    const p = TRAINING_PROPS.find((x) => x.id === id)
+    const c = input.customProps?.find((x) => x.id === id)
+    const nm = c?.name ?? p?.name
+    if (nm && (t.includes(nm) || (nm.length >= 2 && t.includes(nm.slice(0, 2))))) return true
+  }
+  const sc = getScene(input.scene)
+  if (sc && t.includes(sc.name.slice(0, 2))) return true
+  return false
+}
 
 /** 调教体力消耗：每场固定 20（道具、种族、调教室都不改体力） */
 export const TRAINING_STAMINA_COST = 20
@@ -261,7 +346,9 @@ export function resolveTraining(input: TrainingInput): TrainingResult {
   for (let i = 0; i < notes.length; i++) for (const [from, to] of customNames) if (notes[i].startsWith(`${from}：`)) notes[i] = to + notes[i].slice(from.length)
   return {
     ok: true, direction, delta, measurement, newRank, becameTwoSided, profSkill, profChanges: grown.changes, staminaCost: stamina, girl: next, notes,
-    summary: trainingSummary(girl.name, sceneDef ? `${sceneDef.name}·${label}` : label, delta, measurement, newRank, grown.changes),
+    summary: trainingSummary(girl.name, label, delta, measurement, newRank, grown.changes, {
+      scene: sceneDef?.id, direction, awakenedScene, provokedScene,
+    }),
     ...(sceneDef ? { scene: sceneDef.id, reputationDelta: sceneOut.rep } : {}),
     ...(awakenedScene ? { awakenedScene } : {}), ...(shadowScene ? { shadowScene } : {}), ...(provokedScene ? { provokedScene } : {}),
   }
@@ -365,35 +452,110 @@ const MAIN_KEY: Record<TrainingDirection, keyof TrainingDelta> = {
   tame: 'obedience', release: 'lewdness', sculpt: 'lewdness', drill: 'skillProgress', sensitize: 'sensitivity', punish: 'obedience',
 }
 
+export interface LiveTrainingOpts {
+  /** 走到的最高阶段索引（0..2；走满三段为 2） */
+  stageReached?: number
+  /** 三段各自实际写过的回合数 [s0, s1, s2] */
+  stageTurns?: number[]
+  /** 命中对口关键词的回合数 */
+  topicHits?: number
+  /** 本场她到达高潮的次数 */
+  climaxes?: number
+}
+
 /**
- * 亲自上场：保底同一份数值；回合多（≥6）且快感高（≥60）主项再 +2；
- * 只写一两句（≤2 回合）就结束，则数值只拿一半（塑形厘米数照常）。
+ * 亲自上场：保底同一份数值；
+ * - 只写一两句（≤2 回合）就结束，数值只拿一半（塑形厘米数照常）；
+ * - 兼容旧调用：未传 opts 时，回合 ≥6 且快感 ≥60 主项 +2；
+ * - 三段调教正反馈（传入 opts）：走满三段、对口命中、触发高潮可叠加，主属性最高额外 +5，特训熟练度/敏感开发最高额外 +6，且走满三段带高潮时场景性癖积累额外 fp +1。
  */
-export function resolveLiveTraining(input: Omit<TrainingInput, 'skip'>, turns: number, pleasure: number): TrainingResult {
+export function resolveLiveTraining(
+  input: Omit<TrainingInput, 'skip'>,
+  turns: number,
+  pleasure: number,
+  opts?: LiveTrainingOpts,
+): TrainingResult {
   const base = resolveTraining({ ...input, skip: false })
   if (!base.ok) return base
   const key = MAIN_KEY[input.direction]
   let delta = { ...base.delta }
   const notes = [...base.notes]
+  let extraSceneFp = false
+
   if (turns <= 2) {
     delta = Object.fromEntries(Object.entries(delta).map(([k, v]) => [k, Math.floor(v / 2)])) as unknown as TrainingDelta
     notes.push('只写了一两句，成长减半')
-  } else if (turns >= 6 && pleasure >= 60) {
-    delta[key] += 2
-    notes.push('回合多、快感高，主项 +2')
+  } else if (!opts) {
+    if (turns >= 6 && pleasure >= 60) {
+      delta[key] += 2
+      notes.push('回合多、快感高，主项 +2')
+    }
+  } else {
+    const isSkillOrZone = key === 'skillProgress' || key === 'sensitivity'
+    let mainBonus = 0
+    const fullArc = opts.stageReached === 2 && (opts.stageTurns ?? []).length >= 3 && (opts.stageTurns ?? []).every((n) => n >= 1)
+    if (fullArc) {
+      const b = isSkillOrZone ? 3 : 2
+      mainBonus += b
+      notes.push(`走满三段调教：${isSkillOrZone ? (key === 'skillProgress' ? '熟练度' : '敏感度') : '主项'} +${b}`)
+    } else if (turns >= 6 && pleasure >= 60) {
+      mainBonus += 2
+      notes.push('回合多、快感高，主项 +2')
+    }
+    if ((opts.topicHits ?? 0) >= 2) {
+      const b = isSkillOrZone ? Math.min(2, Math.floor((opts.topicHits ?? 0) / 2)) : 1
+      mainBonus += b
+      notes.push(`对口调教命中 ×${opts.topicHits}：+${b}`)
+    }
+    if ((opts.climaxes ?? 0) >= 1) {
+      const b = (opts.climaxes ?? 0) >= 2 ? 2 : 1
+      mainBonus += b
+      delta.affection += 1
+      notes.push(`调教绝顶 ×${opts.climaxes}：+${b}，好感 +1`)
+      if (fullArc && input.scene && !input.provoke) extraSceneFp = true
+    }
+    const capped = Math.min(isSkillOrZone ? 6 : 5, mainBonus)
+    if (capped > 0) delta[key] += capped
   }
-  if (delta === base.delta) return base
+
+  const changed = (Object.keys(delta) as (keyof TrainingDelta)[]).some((k) => delta[k] !== base.delta[k]) || extraSceneFp
+  if (!changed) return base
+
   // 按调整后的 delta 重新应用（塑形三围保持基础结算；熟练度从结算前的值重算）
-  const next: MonstGirl = { ...base.girl, proficiency: input.girl.proficiency, inclination: input.girl.inclination }
+  let next: MonstGirl = { ...base.girl, proficiency: input.girl.proficiency, inclination: input.girl.inclination }
   const grown = applyDelta(input.girl, next, delta, base.profSkill)
   if (input.direction === 'sensitize' && input.zone) {
     next.sensitivities = { ...base.girl.sensitivities, [input.zone]: clamp100((input.girl.sensitivities?.[input.zone] ?? 30) + delta.sensitivity) }
+  }
+  let awakenedScene = base.awakenedScene
+  if (extraSceneFp && input.scene && !awakenedScene && !(next.awakened ?? []).includes(input.scene)) {
+    const curState = next.sceneState?.[input.scene] ?? { uses: [], fp: 0, sp: 0 }
+    const nextFp = curState.fp + 1
+    const scDef = getScene(input.scene)!
+    if (nextFp >= FETISH_THRESHOLD) {
+      awakenedScene = input.scene
+      next = {
+        ...next,
+        awakened: [...(next.awakened ?? []), input.scene],
+        sceneState: { ...(next.sceneState ?? {}), [input.scene]: { ...curState, fp: nextFp } },
+      }
+      notes.push(`亲自调教深度刻印：觉醒性癖「${scDef.fetish}」！`)
+    } else {
+      next = {
+        ...next,
+        sceneState: { ...(next.sceneState ?? {}), [input.scene]: { ...curState, fp: nextFp } },
+      }
+      notes.push(`亲自调教深度刻印：${scDef.fetish}额外积累 +1（${nextFp}/${FETISH_THRESHOLD}）`)
+    }
   }
   const newRank = grown.changes.find((c) => c.skill === base.profSkill && c.rankUp)?.rankUp
   const label = TRAINING_DIRECTIONS.find((d) => d.key === input.direction)!.label
   return {
     ...base, delta, girl: next, notes, newRank, becameTwoSided: grown.becameTwoSided, profChanges: grown.changes,
-    summary: trainingSummary(input.girl.name, label, delta, base.measurement, newRank, grown.changes),
+    ...(awakenedScene ? { awakenedScene } : {}),
+    summary: trainingSummary(input.girl.name, label, delta, base.measurement, newRank, grown.changes, {
+      scene: input.scene, direction: input.direction, awakenedScene, provokedScene: base.provokedScene,
+    }),
   }
 }
 
@@ -401,13 +563,56 @@ const STAT_LABEL: [keyof TrainingDelta, string][] = [
   ['obedience', '服从'], ['lewdness', '淫乱'], ['affection', '好感'], ['sensitivity', '敏感度'],
 ]
 
-export function trainingSummary(name: string, label: string, delta: TrainingDelta, measurement?: TrainingResult['measurement'], newRank?: SkillRank, changes: ProfChange[] = []): string {
+const SCENE_LEAD: Record<SceneId, string> = {
+  onsen: '{n}浸在「温泉恩宠间」氤氲温热的汤泉水汽里，卸下防备度过了一轮{l}。',
+  cradle: '{n}在「摇篮寝殿」的暖黄纱灯与鹅绒软垫间，顺着宠溺本能完成了一轮{l}。',
+  queen_room: '{n}在「女王调教间」的漆皮软椅与银链旁，带着主导气场完成了一轮{l}。',
+  throne: '{n}踏上「女王御座」的暗红绒毯，在居高临下的呼吸交锋里经历了一轮{l}。',
+  dungeon: '{n}在「拘束地牢」冰凉锁链与烛影摇曳间，咬唇承受了一轮{l}。',
+  water: '{n}在「水牢」微凉涟漪与回声激荡中浑身湿透，颤抖着熬过了一轮{l}。',
+  stage: '{n}被领上灯火通明的「公开舞台」，在滚烫视线包围下羞耻地完成了一轮{l}。',
+  altar: '{n}跪坐在符文微亮的「淫纹祭坛」中央，任魔力顺着小腹纹路渗入，经历了一轮{l}。',
+  tentacle: '{n}被带进湿滑温热的「触手房」，在密不透风的缠绕间经历了一轮{l}。',
+  hypnosis: '{n}在「催眠室」幽香与钟摆轻响中眼神渐迷，恍惚间接受了一轮{l}。',
+  machine: '{n}被固定在「机械调教室」不知疲倦的嗡鸣机关上，断续喘息着熬过了一轮{l}。',
+}
+
+const DIRECTION_LEAD: Record<TrainingDirection, string> = {
+  tame: '{n}在调教室摇曳的烛光下被一寸寸立好规矩，经历了一轮严密的{l}。',
+  release: '{n}在熏香弥漫的软榻上被彻底勾起底色，放开矜持经历了一轮{l}。',
+  sculpt: '{n}在温热香膏与手法揉塑下微喘轻颤，完成了一轮改善体态的{l}。',
+  drill: '{n}在落地镜前反复打磨侍奉身段与吞吐分寸，完成了一轮专精{l}。',
+  sensitize: '{n}被按在软垫上细细撩拨最要命的软肋，酥麻战栗着完成了一轮{l}。',
+  punish: '{n}为犯下的过错在暗室里红着眼眶领受责罚，结结实实挨了一轮{l}。',
+}
+
+export interface TrainingSummaryCtx {
+  scene?: SceneId
+  direction?: TrainingDirection
+  awakenedScene?: SceneId
+  provokedScene?: SceneId
+}
+
+export function trainingSummary(
+  name: string,
+  label: string,
+  delta: TrainingDelta,
+  measurement?: TrainingResult['measurement'],
+  newRank?: SkillRank,
+  changes: ProfChange[] = [],
+  ctx?: TrainingSummaryCtx,
+): string {
   const gains = STAT_LABEL.filter(([k]) => delta[k] > 0).map(([k, l]) => `${l} +${delta[k]}`)
   for (const c of changes) gains.push(`${c.skill}熟练度 ${Math.floor(c.from)}→${Math.floor(c.to)}`)
   if (delta.affection < 0) gains.push(`好感 −${-delta.affection}`)
-  const parts = [`${name}在调教室里接受了一轮${label}。`]
-  if (measurement) parts.push(`${{ bust: '胸围', waist: '腰围', hip: '臀围' }[measurement.stat]}从 ${measurement.from} 变成了 ${measurement.to}。`)
+  const sceneDef = ctx?.scene ? getScene(ctx.scene) : undefined
+  const leadTpl = (sceneDef && SCENE_LEAD[sceneDef.id])
+    ?? (sceneDef ? `{n}在「${sceneDef.name}」的独特氛围中经历了一轮{l}。` : ctx?.direction ? DIRECTION_LEAD[ctx.direction] : '{n}在调教室里接受了一轮{l}。')
+  const parts = [leadTpl.replaceAll('{n}', name).replaceAll('{l}', label)]
+  if (measurement) parts.push(`${{ bust: '胸围', waist: '腰围', hip: '臀围' }[measurement.stat]}从 ${measurement.from} 塑到了 ${measurement.to}。`)
   if (gains.length) parts.push(`结束时她${gains.join('，')}。`)
-  if (newRank) parts.push(`技能提升到了「${newRank}」。`)
+  if (newRank) parts.push(`技能精进到了「${newRank}」。`)
+  if (ctx?.awakenedScene) parts.push(`心底的「${getScene(ctx.awakenedScene)!.fetish}」也在今夜悄然觉醒。`)
+  else if (ctx?.provokedScene) parts.push(`心底对${getScene(ctx.provokedScene)!.name}的旧悸被再度揭开，身体发着抖彻底顺从下来。`)
   return parts.join('')
 }

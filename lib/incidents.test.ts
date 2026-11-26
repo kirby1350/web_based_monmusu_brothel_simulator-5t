@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import type { MonstGirl } from './types'
 import { mischiefPool, nightlyIncidents } from './incidents'
 import { INCIDENT_TEMPLATES, RACE_INCIDENT_TEMPLATES, AFFECTION_INCIDENT_TEMPLATES } from './catalog'
+import { VALID_RACES } from './prompt-context'
 
 const girl = (o: Partial<MonstGirl> = {}): MonstGirl => ({
   id: 'a', name: 'A', race: '精灵', age: '', bodyDesc: '', bodyTags: '', bust: 85, waist: 60, hip: 88,
@@ -10,14 +11,17 @@ const girl = (o: Partial<MonstGirl> = {}): MonstGirl => ({
   affection: 50, obedience: 40, lewdness: 10, skills: [], imageTags: '', ...o,
 })
 
-test('新增 8–12 条种族/好感事件，且互不重复', () => {
+test('全 16 种族均有专属事件（每族 ≥2 条），且所有事件文案互不重复', () => {
+  for (const r of VALID_RACES) {
+    assert.ok((RACE_INCIDENT_TEMPLATES[r]?.length ?? 0) >= 2, `missing race incidents for ${r}`)
+  }
   const extra = [...Object.values(RACE_INCIDENT_TEMPLATES).flat(), ...AFFECTION_INCIDENT_TEMPLATES.low, ...AFFECTION_INCIDENT_TEMPLATES.high]
-  assert.ok(extra.length >= 8 && extra.length <= 12, `got ${extra.length}`)
+  assert.ok(extra.length >= 36, `got ${extra.length}`)
   assert.equal(new Set([...extra, ...INCIDENT_TEMPLATES]).size, extra.length + INCIDENT_TEMPLATES.length)
 })
 
 test('中等好感、无专属种族：只有通用事件', () => {
-  assert.deepEqual(mischiefPool(girl()), INCIDENT_TEMPLATES)
+  assert.deepEqual(mischiefPool(girl({ race: '人类' })), INCIDENT_TEMPLATES)
 })
 
 test('种族专属事件只给对应种族', () => {

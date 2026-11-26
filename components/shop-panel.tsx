@@ -57,22 +57,22 @@ export function ShopPanel({ save, onSaveChange, kind }: ShopPanelProps) {
   if (kind === 'items') {
     sections.push({ title: '恢复药', hint: '进背包，不占行动，每人每天一瓶；在魔物娘页使用', items: shelfRecoveryItems(save.currentDay).map((i) => ({
       id: i.id, icon: itemIconPath('recovery', i.id), name: i.name, desc: i.stamina === 'full' ? '回满体力并解除疲惫' : `体力 +${i.stamina}`,
-      price: i.price, owned: inv[i.id] ? `背包 ${inv[i.id]}` : undefined, onBuy: () => buyRecovery(save, i.id),
+      flavor: i.desc, price: i.price, owned: inv[i.id] ? `背包 ${inv[i.id]}` : undefined, onBuy: () => buyRecovery(save, i.id),
     })) })
     sections.push({ title: '塑形药', hint: '进背包，只能在调教里使用；该项每改过一次再贵 80G', items: SCULPT_POTIONS.map((p) => ({
       id: p.id, icon: itemIconPath('sculpt', p.id), name: p.name, desc: `${{ bust: '胸围', waist: '腰围', hip: '臀围' }[p.stat]} ${p.delta > 0 ? '+' : ''}${p.delta}`,
-      price: sculptPrice(save, p.stat), owned: inv[p.id] ? `背包 ${inv[p.id]}` : undefined, onBuy: () => buySculpt(save, p.id),
+      flavor: p.desc, price: sculptPrice(save, p.stat), owned: inv[p.id] ? `背包 ${inv[p.id]}` : undefined, onBuy: () => buySculpt(save, p.id),
     })) })
     sections.push({ title: '改造药剂', hint: '进背包，在魔物娘页给她喝；体质是临时的，药效按天数到期，解药可提前解除', items: [
       ...BODY_TRAITS.map((t) => ({
         id: potionInvId(t.id), name: t.potion.name, desc: `体质「${t.name}」· 药效 ${t.potion.days} 天`, flavor: t.desc, price: t.potion.price,
         owned: inv[potionInvId(t.id)] ? `背包 ${inv[potionInvId(t.id)]}` : undefined, onBuy: () => buyBodyPotion(save, t.id),
       })),
-      { id: ANTIDOTE.id, name: ANTIDOTE.name, desc: '解除她身上全部药剂带来的体质（天生 / 觉醒的不受影响）', price: ANTIDOTE.price,
+      { id: ANTIDOTE.id, name: ANTIDOTE.name, desc: '解除她身上全部药剂带来的体质（天生 / 觉醒的不受影响）', flavor: ANTIDOTE.desc, price: ANTIDOTE.price,
         owned: inv[ANTIDOTE.id] ? `背包 ${inv[ANTIDOTE.id]}` : undefined, onBuy: () => buyAntidote(save) },
     ] })
     sections.push({ title: '调教道具', hint: '买一次后永久可选', items: TRAINING_PROPS.map((p) => ({
-      id: p.id, icon: itemIconPath('prop', p.id), name: p.name, desc: p.zone ? `敏感开发 · ${p.zone}` : '调教加成', price: p.price,
+      id: p.id, icon: itemIconPath('prop', p.id), name: p.name, desc: p.zone ? `敏感开发 · ${p.zone}` : '调教加成', flavor: p.desc, price: p.price,
       done: props.has(p.id), onBuy: () => buyTrainingProp(save, p.id),
     })) })
   }
@@ -139,11 +139,13 @@ function GiftShop({ save, onSaveChange, notify }: { save: GameSave; onSaveChange
             className="rounded-lg border border-border bg-card px-2.5 py-2 text-left space-y-0.5 hover:border-amber-400/40">
             <p className="text-xs">{g.name}</p>
             <p className="text-[10px] text-muted-foreground">好感约 +{g.affectionBonus}（看喜好、同礼递减）</p>
+            {g.desc && <p className="text-[10px] text-rose-200/65 line-clamp-2 leading-snug">{g.desc}</p>}
             <p className="text-[11px] text-amber-400">{g.cost} G</p>
           </button>
         ))}
       </Section>
       <BottomSheet open={gift !== null} onClose={() => setGift(null)} title={gift !== null ? `送「${GIFT_OPTIONS[gift].name}」给谁？` : ''} testId="gift-sheet">
+        {gift !== null && GIFT_OPTIONS[gift].desc && <p className="text-[11px] text-rose-200/70 leading-relaxed">{GIFT_OPTIONS[gift].desc}</p>}
         {!today && <p className="text-[11px] text-rose-300">今天已经送过礼了（全馆每天一次）</p>}
         <div className="grid grid-cols-2 gap-1.5">
           {save.girls.map((g) => (

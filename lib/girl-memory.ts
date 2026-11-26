@@ -226,11 +226,46 @@ export function compactMemory(g: MonstGirl, day: number): MonstGirl {
   return withMem(g, { ...m, events, ...(hadToday ? { summary: localSummary({ ...g, memory: { ...m, events } }), summaryDay: day } : {}) })
 }
 
-/** 本地兜底的心里话：好感档的语气 + 分量最重的两三件事 */
+function localMoodClause(g: MonstGirl): string {
+  const p = `${g.personality} ${g.personalityTags}`
+  const aff = g.affection
+  const ob = g.obedience
+  const lewd = g.lewdness
+  if (/病娇|独占|嫉妒|scheming|monopolizing/i.test(p)) {
+    if (aff >= 70) return lewd >= 60 ? '满脑子都是馆主的气味与体温，真想把他锁在只有我的房间里' : '只要馆主的目光落在我身上，心口就烫得发颤，谁也别想抢走'
+    if (aff >= 40) return '不自觉总在盯着馆主的身影，他在看谁都会让我很在意'
+    return '还在暗暗打量这位馆主的深浅，绝不会轻易把真心交出去'
+  }
+  if (/母性|包容|温柔|宠溺|圣女|motherly/i.test(p)) {
+    if (aff >= 70) return lewd >= 60 ? '一想到馆主靠近时的热气就浑身发软，只想把他拢进怀里纵容到底' : '一想到馆主心里就软得一塌糊涂，总想替他揉开眉宇间的疲惫'
+    if (aff >= 40) return '馆主比想象中更让人放心不下，偶尔也会盼着他推门进来'
+    return '虽然还有些生疏，但既然留在馆里，就想温柔地照看好身边的人'
+  }
+  if (/高傲|傲娇|自尊|女王|tsundere/i.test(p)) {
+    if (aff >= 70) return lewd >= 60 ? '明明不该这么听话……可一被馆主碰触，连指尖都诚实地发烫' : '哼，才不是特意等馆主过来，只是他不在时稍微有点冷清罢了'
+    if (aff >= 40) return '那家伙倒也不算完全讨厌……勉强承认他有几分本事吧'
+    return ob >= 60 ? '身体明明已经记住了规矩，嘴上却还是咽不下这口气' : '绝不会轻易向馆主低头，哪怕心里已经乱了分寸'
+  }
+  if (/害羞|内向|书卷|胆小|怕生|shy/i.test(p)) {
+    if (aff >= 70) return lewd >= 60 ? '夜里想起馆主掌心的温度就会羞得蜷紧脚趾，却又偷偷盼着下一次' : '只要听见馆主的脚步声心跳就会漏半拍，想再靠近他一点点'
+    if (aff >= 40) return '对馆主已经没那么害怕了，偶尔偷看他时还是会耳根发烫'
+    return '待在这座熏香缭绕的馆里还有些局促，但正在慢慢学着适应'
+  }
+  if (/调皮|粘人|跳脱|魅惑|慵懒|猫|playful/i.test(p)) {
+    if (aff >= 70) return lewd >= 60 ? '身体一闲下来就痒得想往馆主怀里钻，今晚又该怎么缠着他好呢' : '最喜欢黏在馆主身边打转了，看他拿我没办法的样子就开心'
+    if (aff >= 40) return '馆里比预想中有趣得多，偶尔捉弄一下馆主也挺有意思'
+    return '还在摸索这座娼馆的脾气，先顺着性子看看风向吧'
+  }
+  if (aff >= 70) return lewd >= 60 ? '一想起馆主的触碰身体就隐隐发热，满心盼着他今夜推门进来' : '一想到馆主心里就暖暖的，不知不觉已经把这里当成了归处'
+  if (aff >= 40) return '对馆主说不上讨厌，夜深安静下来时偶尔也会想起他'
+  return ob >= 60 ? '已经习惯听从馆主的吩咐行事，只是心门还没完全敞开' : '还是有点怕馆主，但也开始习惯馆里的灯火了'
+}
+
+/** 本地兜底的心里话：性格 × 好感/服从/淫乱档语气 + 分量最重的两三件事 */
 export function localSummary(g: MonstGirl): string {
   const m = memOf(g)
   if (!m.events.length && !m.quotes.length) return ''
-  const mood = g.affection >= 70 ? '一想到馆主心里就暖暖的' : g.affection >= 40 ? '对馆主说不上讨厌，偶尔也会想起他' : '还是有点怕馆主，但也开始习惯这里了'
+  const mood = localMoodClause(g)
   const key = m.events.filter((e) => !isPrivate(e)).sort((a, b) => b.w - a.w || b.day - a.day).slice(0, 3).map((e) => e.text.replace(/^第\d+天/, ''))
   const q = m.quotes.length ? `；忘不了那句「${m.quotes[m.quotes.length - 1].text}」` : ''
   return cut(`${mood}。记得：${key.join('；')}${q}`, SUMMARY_MAX)

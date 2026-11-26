@@ -1,5 +1,53 @@
 import { AppSettings, DEFAULT_SETTINGS, IMAGE_STYLES, IMAGE_MODELS, TENSORART_MODELS, GameSave, Guest } from '@/lib/types'
 
+// ─── 安全写入封装（捕获 QuotaExceededError，优先驱逐非关键缓存） ──────────────────
+
+export type StorageLike = Pick<Storage, 'setItem' | 'removeItem'>
+export type SafeWriteResult =
+  | { ok: true; evicted?: boolean }
+  | { ok: false; quota: boolean; error: string }
+
+function isQuotaError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const e = err as { name?: string; code?: number; message?: string }
+  return (
+    e.name === 'QuotaExceededError' ||
+    e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    e.code === 22 ||
+    e.code === 1014 ||
+    /quota/i.test(e.message ?? '')
+  )
+}
+
+const EVICTABLE_KEYS = ['hub_opening_cache']
+
+export function safeSetItem(key: string, value: string, store?: StorageLike): SafeWriteResult {
+  const target = store ?? (typeof window !== 'undefined' ? window.localStorage : null)
+  if (!target) return { ok: true }
+  try {
+    target.setItem(key, value)
+    return { ok: true }
+  } catch (err) {
+    if (!isQuotaError(err)) {
+      return { ok: false, quota: false, error: err instanceof Error ? err.message : '本地存储写入失败' }
+    }
+    // 空间不足：先清理可再生的开场白缓存后重试一次
+    try {
+      for (const k of EVICTABLE_KEYS) {
+        if (k !== key) target.removeItem(k)
+      }
+      target.setItem(key, value)
+      return { ok: true, evicted: true }
+    } catch {
+      return {
+        ok: false,
+        quota: true,
+        error: '浏览器本地存储空间已满，请前往「设置 → 存档数据 → 导出 JSON」备份存档',
+      }
+    }
+  }
+}
+
 // ─── 设置 ─────────────────────────────────────────────────────────────────────
 
 const SETTINGS_KEY = 'app_settings'
@@ -16,18 +64,18 @@ export function getSettings(): AppSettings {
     const parsed = JSON.parse(raw)
     const merged = { ...DEFAULT_SETTINGS, ...parsed }
     if (!VALID_IMAGE_STYLES.includes(merged.imageStyle)) merged.imageStyle = 'none'
-    if (!VALID_IMAGE_MODELS.includes(merged.imageModel)) merged.imageModel = 'haruka_v2'
+    if (!VALID_IMAGE_MODELS.includes(merged.imageModel)) merged.imageModel = 'tsubaki_v3'
     if (!VALID_TENSORART_MODELS.includes(merged.tensorartModel)) merged.tensorartModel = 'wai_nsfw_v16'
     if (merged.proseStyle !== 'standard' && merged.proseStyle !== 'dense') merged.proseStyle = 'standard'
+    if (typeof merged.proseGuard !== 'boolean') merged.proseGuard = true
     return merged
   } catch {
     return { ...DEFAULT_SETTINGS }
   }
 }
 
-export function saveSettings(settings: AppSettings): void {
-  if (typeof window === 'undefined') return
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+export function saveSettings(settings: AppSettings): SafeWriteResult {
+  return safeSetItem(SETTINGS_KEY, JSON.stringify(settings))
 }
 
 // ─── 游戏主存档 ────────────────────────────────────────────────────────────────
@@ -54,14 +102,13 @@ export function getGameSave(): GameSave | null {
   }
 }
 
-export function saveGameSave(save: GameSave): void {
-  if (typeof window === 'undefined') return
-  localStorage.setItem(GAME_KEY, JSON.stringify(save))
+export function saveGameSave(save: GameSave): SafeWriteResult {
+  return safeSetItem(GAME_KEY, JSON.stringify(save))
 }
 
 export function clearGameSave(): void {
   if (typeof window === 'undefined') return
-  localStorage.removeItem(GAME_KEY)
+  try { localStorage.removeItem(GAME_KEY) } catch { /* ignore */ }
 }
 
 // ─── 存档槽（最多 3 个，带名称和时间戳） ─────────────────────────────────────
@@ -110,14 +157,14 @@ export function writeSaveSlot(slotId: number, save: GameSave, name?: string): Sa
     data: save,
   }
   const updated = [...slots, slot].sort((a, b) => a.id - b.id).slice(0, MAX_SLOTS)
-  localStorage.setItem(SAVE_SLOTS_KEY, JSON.stringify(updated))
+  safeSetItem(SAVE_SLOTS_KEY, JSON.stringify(updated))
   return slot
 }
 
 export function deleteSaveSlot(slotId: number): void {
   if (typeof window === 'undefined') return
   const updated = getSaveSlots().filter((s) => s.id !== slotId)
-  localStorage.setItem(SAVE_SLOTS_KEY, JSON.stringify(updated))
+  safeSetItem(SAVE_SLOTS_KEY, JSON.stringify(updated))
 }
 
 // ─── 导出存档为 JSON 文件 ──────────────────────────────────────────────────────
@@ -184,13 +231,13 @@ export function saveGuest(guest: Guest): void {
   if (typeof window === 'undefined') return
   const existing = getSavedGuests()
   const updated = [guest, ...existing.filter((g) => g.id !== guest.id)].slice(0, 20)
-  localStorage.setItem(SAVED_GUESTS_KEY, JSON.stringify(updated))
+  safeSetItem(SAVED_GUESTS_KEY, JSON.stringify(updated))
 }
 
 export function deleteSavedGuest(id: string): void {
   if (typeof window === 'undefined') return
   const updated = getSavedGuests().filter((g) => g.id !== id)
-  localStorage.setItem(SAVED_GUESTS_KEY, JSON.stringify(updated))
+  safeSetItem(SAVED_GUESTS_KEY, JSON.stringify(updated))
 }
 
 // ─── 主界面开场白缓存 ─────────────────────────────────────────────────────────
@@ -214,13 +261,12 @@ export function getOpeningCache(): OpeningCache | null {
 }
 
 export function saveOpeningCache(day: number, text: string): void {
-  if (typeof window === 'undefined') return
-  localStorage.setItem(OPENING_CACHE_KEY, JSON.stringify({ day, text }))
+  safeSetItem(OPENING_CACHE_KEY, JSON.stringify({ day, text }))
 }
 
 export function clearOpeningCache(): void {
   if (typeof window === 'undefined') return
-  localStorage.removeItem(OPENING_CACHE_KEY)
+  try { localStorage.removeItem(OPENING_CACHE_KEY) } catch { /* ignore */ }
 }
 
 // ─── 客人偏好 ─────────────────────────────────────────────────────────────────
@@ -233,6 +279,5 @@ export function getGuestPreference(): string {
 }
 
 export function saveGuestPreference(pref: string): void {
-  if (typeof window === 'undefined') return
-  localStorage.setItem(GUEST_PREF_KEY, pref)
+  safeSetItem(GUEST_PREF_KEY, pref)
 }

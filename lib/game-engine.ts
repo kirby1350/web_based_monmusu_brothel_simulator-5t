@@ -32,16 +32,49 @@ export function getUpgradeCost(level?: number): number {
 
 // ─── 每日客人随机生成（无需 AI，开局即生成） ──────────────────────────────────
 
-const GUEST_NAMES = ['雷克', '阿尔', '马克', '路德', '凯因', '托尔', '巴德', '格伦', '维克', '罗恩', '希德', '加洛']
+const GUEST_NAMES = [
+  '雷克', '阿尔', '马克', '路德', '凯因', '托尔', '巴德', '格伦', '维克', '罗恩', '希德', '加洛',
+  '霍克', '多恩', '埃德', '芬恩', '奥托', '科尔', '赛斯', '布兰', '尤里', '冈瑟', '莱恩', '诺亚',
+]
+const GUEST_CLASS_NAMES: Partial<Record<GuestClass, string[]>> = {
+  merchant: ['金算盘奥托', '丝绸商卢卡', '香料商哈桑', '钱庄少东休伊', '酒商巴尔托', '珠宝商法比安'],
+  adventurer: ['铁盾巴德', '断剑雷克', '灰狼加洛', '重斧冈瑟', '游侠芬恩', '猎魔人凯因'],
+  noble: ['瓦伦子爵', '奥古斯都少爷', '洛林男爵', '埃德蒙勋爵', '绯金家族西奥', '塞巴斯卿'],
+  captain: ['银枪团长罗恩', '王都卫队长维克', '狮鹫队长路德', '黑铁佣兵长托尔', '远征军长官赛斯'],
+}
 export const GUEST_DESIRES = [
+  // 1. /灌满|子宫|内射/ -> 中性 · 身侍
   '想把魔物娘的子宫灌满精液',
+  '想贴紧温热小腹，把滚烫浓精一滴不剩地内射进最深处',
+  '憋了好几天的浓稠阳精，只想狠狠灌满魔物娘湿软的子宫',
+  // 2. /嫌弃着榨干|榨干/ -> S · 身侍
   '渴望被傲娇的魔物娘嫌弃着榨干',
+  '想被眼神高傲的魔物娘居高临下骑在身上，一边数落一边彻底榨干',
+  '喜欢听着不耐烦的冷哼与羞辱，在靴尖与软肉间被无情榨干精气',
+  // 3. /乳交|深喉/ -> 中性 · 胸侍
   '想要温柔的乳交与深喉服务',
+  '想整张脸埋进温香雪腻的乳肉里，享受涂满香油的乳交与湿热深喉',
+  '馋一对沉甸甸的软乳夹住肉棒上下吞没，再用深喉把最后一滴吸净',
+  // 4. /尾巴|兽耳/ -> 中性 · 种族
   '执着于尾巴与兽耳的玩弄',
+  '想一边揉捏敏感颤抖的兽耳绒毛，一边让异种尾巴缠紧腰胯侍奉',
+  '对非人特征毫无抵抗力，想把玩发烫的兽耳与尾根直到她腿软求饶',
+  // 5. /操服/ -> M · 身侍
   '想把高傲的魔物娘彻底操服',
+  '想看平时端着架子的魔物娘在身下哭喘失守，把她从嘴硬一路操服到顺从',
+  '专挑眼神倔强的猎物下手，想顶到她浑身痉挛、自己抱紧脖子认输被操服',
+  // 6. /长时间|多次内射/ -> 中性 · 身侍
   '追求长时间的多次内射',
+  '包下整晚暖榻不打算停，想换着花样做个够、享受长时间的多次内射',
+  '精力旺盛无处发泄，想要彻夜纠缠不休的多次内射直到天亮',
+  // 7. /痴女|主动求欢/ -> S · 口侍
   '想体验被主动求欢的痴女侍奉',
+  '想一进门就被食髓知味的痴女缠上来，按在榻上狂热舔吻与主动求欢',
+  '懒得自己动手，只想躺着享受眼神拉丝的魔物娘像痴女一样贪婪索取',
+  // 8. /粗暴支配|言语羞辱/ -> M · 口侍
   '渴望粗暴支配与言语羞辱',
+  '想按着她的脑袋粗暴支配深浅节奏，在言语羞辱里看她含泪吞吐',
+  '偏爱带着征服欲的粗暴支配，想逼她红着脸说出羞耻台词顺从侍奉',
 ]
 
 function pick<T>(arr: T[]): T {
@@ -101,8 +134,10 @@ export function createRandomGuest(reputation = 0): Guest {
   const cls = rollGuestClass(reputation)
   if (cls === 'commoner') return base
   const def = GUEST_CLASSES[cls]
+  const classPool = GUEST_CLASS_NAMES[cls]
   return {
     ...base,
+    name: classPool?.length ? pick(classPool) : base.name,
     guestClass: cls,
     demand: def.demand,
     race: `${def.label}·${base.race}`,
@@ -330,11 +365,38 @@ export function parseActionsFromReply(text: string): [string, string, string] | 
   }
 }
 
+const PLAN_META = /硬性要求|字数盘算|字数要求|正文\s*\d+\s*[-–~至到]\s*\d+\s*字|段落数|台词行数|叙述段\s*\d|规则要求|思考过程|写作计划/i
+const LATIN_WORD = /[A-Za-z]{2,}/g
+
+/** 判断开头一句话是否为模型泄漏的写作计划/字数盘算（参考 dungeon-keeper stripPlanLeak） */
+export function isPlanSentence(sentence: string): boolean {
+  const s = sentence.trim()
+  if (!s) return true
+  if (/^[「“"『（(]/.test(s)) return false
+  const latin = (s.match(LATIN_WORD) ?? []).length
+  return latin >= 3 || PLAN_META.test(s)
+}
+
+/** 剥离模型偶发写在正文最前面的思考计划句，碰到第一句真正正文即停 */
+export function stripPlanLeak(content: string): string {
+  const head = content.match(/^[\s\S]*?(?=<!--\s*(?:STATS|ACTIONS)\s*[:：]|$)/i)?.[0] ?? content
+  const parts = head.match(/[^.。!?！？\n]*(?:\.{3}|[.。!?！？]+|\n+|$)/g) ?? []
+  let cut = 0
+  let dropped = false
+  for (const part of parts) {
+    if (!part) break
+    if (!isPlanSentence(part)) break
+    if (part.trim()) dropped = true
+    cut += part.length
+  }
+  return dropped ? content.slice(cut).replace(/^\s+/, '') : content
+}
+
 /**
- * 剥离回复中的隐藏 STATS 和 ACTIONS 块，返回干净的显示文本。
+ * 剥离回复中的开头计划泄漏以及隐藏 STATS 和 ACTIONS 块，返回干净的显示文本。
  */
 export function stripStatsBlock(text: string): string {
-  return text.replace(STATS_REGEX, '').replace(ACTIONS_REGEX, '').trimEnd()
+  return stripPlanLeak(text).replace(STATS_REGEX, '').replace(ACTIONS_REGEX, '').trimEnd()
 }
 
 // ─── 服务/调教数值计算 ──────────────────────────────────────────────────────────

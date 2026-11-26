@@ -36,7 +36,10 @@ export function ServiceFlow({ save, settings, onSaveChange, onBack, onOpenSettin
   const [phase, setPhase] = useState<Phase>({ kind: 'setup' })
 
   const settle = (plan: ServicePlan, mode: 'skip' | 'live', result: ServiceResult, transcript?: string) => {
-    const { save: next, info } = applyServiceToSave(save, plan.girl.id, plan.guest, result)
+    const { save: next, info } = applyServiceToSave(save, plan.girl.id, plan.guest, result, Math.random, {
+      outfit: plan.outfit,
+      playIds: result.plays.map((p) => p.id),
+    })
     onSaveChange(next)
     setPhase({ kind: 'result', plan, mode, result, info, transcript })
   }
@@ -77,6 +80,8 @@ export function ServiceFlow({ save, settings, onSaveChange, onBack, onOpenSettin
           wardrobe={save.player.wardrobe ?? []}
           settings={settings}
           cheat={!!save.cheat?.enabled}
+          onTerms={(id, terms) => onSaveChange({ ...save, girls: save.girls.map((g) => (g.id === id ? { ...g, terms } : g)) })}
+          onGirlImageUpdate={(id, url) => onSaveChange({ ...save, girls: save.girls.map((g) => (g.id === id ? { ...g, imageUrl: url } : g)) })}
           onRemember={(t) => { const ids = [phase.plan.girl.id, ...(phase.plan.partners ?? []).map((p) => p.id)]; onSaveChange({ ...save, girls: save.girls.map((g) => (ids.includes(g.id) ? recordQuote(g, t, save.currentDay) : g)) }) }}
           onFinish={({ state, messages }) => settle({ ...phase.plan, outfit: state.outfit, stockings: state.stockings }, 'live', applyPartners(resolveLiveSteps(phase.plan, state), phase.plan), messages.filter((m) => !m.hidden).map((m) => m.content).join('\n'))}
         />

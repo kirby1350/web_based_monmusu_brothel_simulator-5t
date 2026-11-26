@@ -168,22 +168,31 @@ export const outfitName = (id: OutfitId | undefined): string => OUTFITS.find((o)
 
 // ─── 恢复药 / 塑形药 / 调教道具 ──────────────────────────────────────────────
 
-export interface RecoveryItem { id: string; name: string; price: number; stamina: number | 'full'; clearsExhaustion?: boolean }
+export interface RecoveryItem { id: string; name: string; price: number; stamina: number | 'full'; clearsExhaustion?: boolean; desc?: string }
 export const RECOVERY_ITEMS: RecoveryItem[] = [
-  { id: 'hot_meal', name: '热餐', price: 40, stamina: 30 },
-  { id: 'tonic_soup', name: '滋补汤', price: 100, stamina: 60 },
-  { id: 'vigor_potion', name: '精力药', price: 220, stamina: 'full', clearsExhaustion: true },
+  { id: 'hot_meal', name: '热餐', price: 40, stamina: 30,
+    desc: '馆内小厨刚端出的奶油炖肉与蜜烤软面包，热气混着黄油香，足够让下场后发软的膝盖暖回来。' },
+  { id: 'tonic_soup', name: '滋补汤', price: 100, stamina: 60,
+    desc: '用夜光蕈、鹿茸草与甜酒慢煨两时辰的浓汤，一碗下肚从喉咙一直暖到小腹，连尾巴尖都重新精神起来。' },
+  { id: 'vigor_potion', name: '精力药', price: 220, stamina: 'full', clearsExhaustion: true,
+    desc: '琥珀色琉璃瓶里晃着微光魔药，入口微苦回甘，眨眼便洗去整晚缠绵留下的酸软与疲态。' },
 ]
 
 export type SculptStat = 'bust' | 'waist' | 'hip'
-export interface SculptPotion { id: string; name: string; stat: SculptStat; delta: number }
+export interface SculptPotion { id: string; name: string; stat: SculptStat; delta: number; desc?: string }
 export const SCULPT_POTIONS: SculptPotion[] = [
-  { id: 'bust_up', name: '丰乳香膏', stat: 'bust', delta: 5 },
-  { id: 'bust_down', name: '平胸药', stat: 'bust', delta: -5 },
-  { id: 'hip_up', name: '丰臀药', stat: 'hip', delta: 4 },
-  { id: 'hip_down', name: '收臀药', stat: 'hip', delta: -4 },
-  { id: 'waist_down', name: '束腰药', stat: 'waist', delta: -2 },
-  { id: 'waist_up', name: '放腰药', stat: 'waist', delta: 2 },
+  { id: 'bust_up', name: '丰乳香膏', stat: 'bust', delta: 5,
+    desc: '混着蜂王浆与催熟魔花的温润乳膏，掌心揉开时滚烫发胀，让双峰一寸寸鼓起沉甸甸的弧度。' },
+  { id: 'bust_down', name: '平胸药', stat: 'bust', delta: -5,
+    desc: '清冽微涩的银叶煎剂，收敛多余的丰腴，让胸口线条回归紧致纤薄的少女轮廓。' },
+  { id: 'hip_up', name: '丰臀药', stat: 'hip', delta: 4,
+    desc: '殷红浓稠的蜜炼饮剂，药力沉入腰胯，把臀线催得愈发浑圆饱满、走一步便荡起肉浪。' },
+  { id: 'hip_down', name: '收臀药', stat: 'hip', delta: -4,
+    desc: '带着薄荷凉意的收束魔药，抽去臀腿多余的软肉，收出紧实利落的翘挺弧线。' },
+  { id: 'waist_down', name: '束腰药', stat: 'waist', delta: -2,
+    desc: '金丝藤萃取的塑身露，配合揉按收紧腰腹，掐出盈盈一握、更衬胸臀反差的细腰。' },
+  { id: 'waist_up', name: '放腰药', stat: 'waist', delta: 2,
+    desc: '温厚甘甜的麦芽乳饮，让过于单薄的腰肢添上一层温软肉感，揽在怀里更合掌心。' },
 ]
 export const SCULPT_BOUNDS: Record<SculptStat, [number, number]> = { bust: [70, 120], waist: [50, 68], hip: [80, 120] }
 export const SCULPT_BASE_PRICE = 180
@@ -193,20 +202,32 @@ export function getSculptPrice(girl: Pick<MonstGirl, 'sculptCounts'>, stat: Scul
   return SCULPT_BASE_PRICE + SCULPT_PRICE_STEP * (girl.sculptCounts?.[stat] ?? 0)
 }
 
-export interface TrainingProp { id: string; name: string; price: number; zone?: SensitivityZone }
+export interface TrainingProp { id: string; name: string; price: number; zone?: SensitivityZone; desc?: string }
 export const TRAINING_PROPS: TrainingProp[] = [
-  { id: 'whip', name: '皮鞭', price: 200 },
-  { id: 'rack', name: '拘束架', price: 260 },
-  { id: 'massage_table', name: '按摩台', price: 200 },
-  { id: 'censer', name: '香炉', price: 180 },
-  { id: 'sculpt_frame', name: '塑形架', price: 240 },
-  { id: 'mirror', name: '练习镜', price: 220 },
-  { id: 'feather', name: '耳羽', price: 160, zone: '耳朵' },
-  { id: 'vibrator', name: '跳蛋', price: 200, zone: '阴蒂' },
-  { id: 'nipple_clamps', name: '乳夹', price: 200, zone: '乳房' },
-  { id: 'gag', name: '口衔', price: 160, zone: '唇舌' },
-  { id: 'plug', name: '后庭塞', price: 220, zone: '后庭' },
-  { id: 'horn_comb', name: '角梳', price: 180, zone: '种族' },
+  { id: 'whip', name: '皮鞭', price: 200,
+    desc: '浸过软油的乌黑牛皮细鞭，破空声清脆利落，落在雪腻肌肤上只留一道滚烫红痕而不断皮肉。' },
+  { id: 'rack', name: '拘束架', price: 260,
+    desc: '包着天鹅绒衬垫的胡桃木十字架与铜扣皮环，将手腕脚踝牢牢锁开，连躲闪的余地都一并剥夺。' },
+  { id: 'massage_table', name: '按摩台', price: 200,
+    desc: '铺着温热软革的低矮长榻，正中留出透气凹槽，淋上香油后每一寸推拿都无处着力。' },
+  { id: 'censer', name: '香炉', price: 180,
+    desc: '镂空鎏金小炉里燃着催情龙涎与夜合花香，青烟缠绕间呼吸渐沉，连羞耻心也一并熏软。' },
+  { id: 'sculpt_frame', name: '塑形架', price: 240,
+    desc: '带刻度软带的鎏金矫正架，将胸腰臀固定在最诱人的曲线上，让药力顺着呼吸吃进骨肉。' },
+  { id: 'mirror', name: '练习镜', price: 220,
+    desc: '镶着暗金花边的落地水银大镜，逼她睁眼看清自己衣衫凌乱、眼神迷离地侍奉的每一处细节。' },
+  { id: 'feather', name: '耳羽', price: 160, zone: '耳朵',
+    desc: '取自夜枭胸前的极软绒羽，顺着耳廓绒毛与耳道边缘似有若无地扫过，酥痒直钻脊背。' },
+  { id: 'vibrator', name: '跳蛋', price: 200, zone: '阴蒂',
+    desc: '指节大小的粉晶魔导卵，贴紧充血珠核后发出细密嗡鸣，隔着衣料也能把人震得双腿发软。' },
+  { id: 'nipple_clamps', name: '乳夹', price: 200, zone: '乳房',
+    desc: '镶着软胶齿的银链小夹，咬住挺立乳尖的瞬间酸胀刺麻，银链每晃一下都牵出低吟。' },
+  { id: 'gag', name: '口衔', price: 160, zone: '唇舌',
+    desc: '带透气孔的暗红硅胶球衔与皮扣，迫使檀口微张、舌尖无处安放，晶亮涎水顺着嘴角往下淌。' },
+  { id: 'plug', name: '后庭塞', price: 220, zone: '后庭',
+    desc: '尾端镶着琥珀宝石的水滴形光滑玉塞，涂满膏脂缓缓顶入紧窄后穴，走动时都在深处异物感十足地轻顶。' },
+  { id: 'horn_comb', name: '角梳', price: 180, zone: '种族',
+    desc: '打磨得温润如玉的魔骨细齿梳，专挑角根、尾根、翼膜或鳞片交界处顺毛刮弄，直戳异种最要命的软肋。' },
 ]
 
 // ─── 设施 ─────────────────────────────────────────────────────────────────────
@@ -216,10 +237,28 @@ export const DORM_UPGRADE_COSTS = [400, 900, 1600]
 export const SERVICE_ROOM_UPGRADE_COSTS = [500, 1000, 1800]
 export const TRAINING_ROOM_UPGRADE_COSTS = [500, 1000, 1800]
 export const DORM_LEVELS = [
-  { name: '通铺', nightly: 25 },
-  { name: '软床', nightly: 40 },
-  { name: '浴场', nightly: 55, clearsExhaustion: true },
-  { name: '单间', nightly: 70, bestBedBonus: 15 },
+  { name: '通铺', nightly: 25, desc: '木板连铺与薄棉被，勉强遮风避寒。' },
+  { name: '软床', nightly: 40, desc: '独立鹅绒软垫与暖炉，夜里能睡个安稳觉。' },
+  { name: '浴场', nightly: 55, clearsExhaustion: true, desc: '引来地下温水砌成香浴池，泡去一身黏腻与疲惫。' },
+  { name: '单间', nightly: 70, bestBedBonus: 15, desc: '丝绒帷幔隔开的私密闺房，头牌床位铺着顶级雪狐毯。' },
+]
+export const BROTHEL_LEVELS = [
+  { name: '暗巷小馆', desc: '偏街窄门后挂着一盏粉灯，只接得下熟门熟路的散客。' },
+  { name: '绯灯花楼', desc: '门楣换上鎏金雕花招牌，熏香飘出半条街，商贾与冒险者络绎不绝。' },
+  { name: '金纱欢馆', desc: '彩窗映着天鹅绒长廊与私密雅座，城中名流皆以入幕为荣。' },
+  { name: '夜宴行宫', desc: '整座暗金奢靡的不夜宫阙，连大贵族的车驾也要在门前候牌。' },
+]
+export const SERVICE_ROOM_LEVELS = [
+  { name: '素帐厢房', desc: '一床一榻一盏暖灯，只够按部就班地招待客人。' },
+  { name: '熏香软榻', desc: '加宽圆床铺着暗红绸被，床头暗格备齐了助兴小玩意。' },
+  { name: '镜影华房', desc: '半壁水银镜映出交叠身影，软垫高椅与浴桶一应俱全。' },
+  { name: '极乐天鹅绒间', desc: '重重纱幔与鎏金吊床环绕的奢靡秘室，任何荒唐玩法都能尽兴施展。' },
+]
+export const TRAINING_ROOM_LEVELS = [
+  { name: '石砌暗室', desc: '隔音厚墙与木桩铁环，适合最基础的立规矩。' },
+  { name: '皮革调教间', desc: '墙面挂满成套刑具与软垫拘束台，气息一进门便令人腿软。' },
+  { name: '魔导刻纹室', desc: '地面刻着增幅感官的暗金法阵，每一分刺激都会成倍放大。' },
+  { name: '深渊驯化殿', desc: '烛影、水银镜与机关拘束交织的私密圣所，再高傲的猎物也会在此彻底臣服。' },
 ]
 export const TRAINING_ROOM_MULT = [1, 1.25, 1.5, 2]
 export const TRAINING_ROOM_PROP_SLOTS = [0, 1, 2, 3]
@@ -365,24 +404,33 @@ export const STEP_ACTION_MAX = 20
 
 export const INCIDENT_TEMPLATES: string[] = [
   '打碎了客人的酒杯', '偷懒被抓到', '和别的魔物娘吵架', '偷吃了厨房的点心', '把客人的外套弄脏了', '迟到了半个时辰',
+  '把走廊的熏香炉碰倒了', '偷喝了酒窖里的甜果酒，醉醺醺地睡过头',
 ]
-/** 种族专属闯祸：只会落到对应种族身上 */
+/** 种族专属闯祸：只会落到对应种族身上（覆盖全 16 种族） */
 export const RACE_INCIDENT_TEMPLATES: Record<string, string[]> = {
-  犬娘: ['把客人的鞋子叼去院子里埋了'],
-  狐娘: ['用幻术捉弄客人，把对方吓得不轻'],
-  史莱姆: ['渗进了地板缝，把账本泡烂了'],
-  哈比: ['从窗口飞出去追蝴蝶，一下午没回来'],
-  龙娘: ['偷偷把金币藏进了自己的窝里'],
-  吸血鬼: ['大白天拉开窗帘晒伤，躺了半天不肯干活'],
-  牛娘: ['奶水洒了一走廊，害客人滑了一跤'],
-  魔女: ['熬药炸了锅，把厨房熏得一片漆黑'],
+  猫娘: ['把迎客厅的天鹅绒靠枕抓出了好几道毛边', '追着烛影窜上酒柜，打翻了一排银匙'],
+  犬娘: ['把客人的鞋子叼去院子里埋了', '听见门口脚步声太兴奋，扑上去把客人的披风蹭皱了'],
+  狐娘: ['用幻术捉弄客人，把对方吓得不轻', '趁人不注意用狐火温酒，把屏风熏黑了一角'],
+  兔娘: ['受惊一蹦撞翻了屏风，躲在桌布底下死活不肯出来', '发情期坐立难安，把寝具咬皱了一整床'],
+  史莱姆: ['渗进了地板缝，把账本泡烂了', '贪凉钻进冰酒桶里睡着，把整桶蜜酒染成了果冻'],
+  拉米亚: ['盘在暖炉旁蜕下一小片蛇鳞，吓得送茶侍女摔了托盘', '长尾横在走廊中间晒太阳，绊倒了路过的熟客'],
+  哈比: ['从窗口飞出去追蝴蝶，一下午没回来', '换羽期掉了一地绒毛，全粘在了客人的礼服上'],
+  蜘蛛娘: ['在走廊梁上偷偷结了张丝网，把挂灯缠得严严实实', '夜里纺丝成瘾，把空房间的门把手全封住了'],
+  龙娘: ['偷偷把金币藏进了自己的窝里', '打了个火星喷嚏，把新换的丝绸帷幔烧出个小洞'],
+  精灵: ['嫌客人的熏香太俗，擅自倒掉换成了森林草露', '对着月光发呆入神，把点名等她的客人晾在了门外'],
+  黑暗精灵: ['把走廊灯火全吹灭捉弄人，害客人在暗处撞了头', '调配暗夜迷香时下手太重，熏得隔壁包间昏睡了一宿'],
+  吸血鬼: ['大白天拉开窗帘晒伤，躺了半天不肯干活', '盯上客人的脖颈咽口水，把胆小的商人吓白了脸'],
+  魔女: ['熬药炸了锅，把厨房熏得一片漆黑', '拿催情药粉做实验，害整层走廊飘满了甜腻怪味'],
+  鬼娘: ['跟冒险者客人掰手腕起劲，一巴掌拍裂了红木圆桌', '偷拎了半坛烈酒痛饮，醉倒在楼梯口挡住了路'],
+  牛娘: ['奶水洒了一走廊，害客人滑了一跤', '胸口涨得难受没忍住，把刚换上的礼服前襟浸湿了一大片'],
+  狼娘: ['对着满月嚎了两嗓子，把刚睡下的整栋宿舍全吵醒了', '嫌项圈束缚脖子，一口把备用的皮牵绳咬断了'],
 }
 /** 按好感分档的闯祸：低好感（<30）是故意作对，高好感（≥70）是想引起你注意 */
 export const INCIDENT_LOW_AFFECTION = 30
 export const INCIDENT_HIGH_AFFECTION = 70
 export const AFFECTION_INCIDENT_TEMPLATES: { low: string[]; high: string[] } = {
-  low: ['当着客人的面顶撞了你', '趁夜想翻墙逃跑，被抓了回来'],
-  high: ['为了吸引你的注意故意打翻茶水', '吃醋把别的魔物娘的衣服藏了起来'],
+  low: ['当着客人的面顶撞了你', '趁夜想翻墙逃跑，被抓了回来', '把你吩咐换上的衣服扔在地上踩了一脚'],
+  high: ['为了吸引你的注意故意打翻茶水', '吃醋把别的魔物娘的衣服藏了起来', '趁你不在溜进账房，抱着你的外袍睡着了'],
 }
 export const SERVICE_FAIL_INCIDENT_CHANCE = 0.5
 export const DAILY_MISCHIEF_CHANCE = 0.15

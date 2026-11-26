@@ -11,7 +11,7 @@ import { Player, MonstGirl } from '@/lib/types'
 import { getSettings, saveGameSave } from '@/lib/storage'
 import { cn } from '@/lib/utils'
 import { applyArchetype, archetypeGirls, getArchetype, getDifficulty } from '@/lib/archetypes'
-import { PortraitImg } from '@/components/portrait-img'
+import { StatePortrait } from '@/components/state-portrait'
 import { Button } from '@/components/ui/button'
 import { RACE_TRAITS } from '@/lib/catalog'
 
@@ -115,7 +115,7 @@ export default function SetupPage() {
               {preset.map((g) => (
                 <div key={g.id} className="rounded-xl border border-border bg-card p-2.5 flex gap-3" data-testid={`roster-${g.name}`}>
                   <div className="w-[72px] h-24 shrink-0 rounded-lg overflow-hidden border border-border bg-muted/30">
-                    {g.imageUrl && <PortraitImg url={g.imageUrl} size="sm" sizes="72px" alt={g.name} className="w-full h-full object-cover object-top" />}
+                    <StatePortrait girl={g} className="w-full h-full" />
                   </div>
                   <div className="flex-1 min-w-0 space-y-1">
                     <p className="text-sm font-semibold gold-text">{g.name} <span className="text-[10px] text-muted-foreground">{g.race}{RACE_TRAITS[g.race] ? ` · ${RACE_TRAITS[g.race]}` : ''}</span></p>

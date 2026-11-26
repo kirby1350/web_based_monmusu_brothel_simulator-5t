@@ -307,6 +307,21 @@ export function SettingsPanel({ settings, onSettingsChange }: SettingsPanelProps
               <p className="text-[11px] text-muted-foreground/50 mt-1.5">
                 {PROSE_STYLE_LABELS[local.proseStyle ?? 'standard'].hint}；去油约束始终生效
               </p>
+              <label className="mt-3 flex items-start gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-xs text-foreground/85 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={local.proseGuard !== false}
+                  onChange={(e) => update({ proseGuard: e.target.checked })}
+                  className="mt-0.5 accent-amber-400"
+                  data-testid="prose-guard-toggle"
+                />
+                <span>
+                  <span className="font-medium">重油质检护栏（Prose Guard）</span>
+                  <span className="block text-[10px] text-muted-foreground mt-0.5">
+                    重油文风下若回复字数严重失控、混入英文计划词或否定转折泛滥，自动重写润色 1 次并择优保留
+                  </span>
+                </span>
+              </label>
             </section>
           </>
         ) : (

@@ -30,8 +30,10 @@
 }
 
 @theme inline {
-  --font-sans: var(--font-cinzel), var(--font-noto-serif-sc), serif;
-  --font-mono: 'Geist Mono', 'Geist Mono Fallback';
+  --font-sans: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
+  --font-display: var(--font-cinzel), var(--font-noto-serif-sc), serif;
+  --font-serif: var(--font-noto-serif-sc), 'Songti SC', 'Source Han Serif SC', serif;
+  --font-mono: 'Geist Mono', 'Geist Mono Fallback', monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -95,8 +97,18 @@
       0 8px 40px oklch(0.05 0.01 260 / 0.8);
   }
   .gold-text {
+    font-family: var(--font-display);
     color: var(--gold);
-    text-shadow: 0 0 8px oklch(0.78 0.18 85 / 0.5);
+    text-shadow: 0 0 8px oklch(0.78 0.18 85 / 0.45);
+  }
+  .prose-novel {
+    font-family: var(--font-serif);
+    line-height: 1.85;
+    letter-spacing: 0.015em;
+  }
+  .dialogue-quote {
+    color: oklch(0.89 0.075 25);
+    font-weight: 500;
   }
   .glow-btn {
     box-shadow: 0 0 10px oklch(0.72 0.18 45 / 0.4);

@@ -13,6 +13,8 @@ import { nextDayGuests } from './guest-gen'
 import { speechLine } from './speech-style'
 import { compactMemory, giftAffection, recordGift, addEvent } from './girl-memory'
 import { accumulateScene, ownsScene, sceneUpkeep, MACHINE_NIGHT_OBEDIENCE } from './scenes'
+import { advanceHouseEvents } from './house-events'
+import { advanceWeeklyMilestone } from './milestones'
 
 export type HubResult = { ok: true; save: GameSave; message: string } | { ok: false; error: string }
 
@@ -22,9 +24,9 @@ const clampStamina = (n: number) => Math.max(0, Math.min(MAX_STAMINA, n))
 // ─── 送礼：全馆每天一次，当场扣钱 ──────────────────────────────────────────────
 
 export const GIFT_OPTIONS = [
-  { name: '小礼物', cost: 20, affectionBonus: 5 },
-  { name: '精美首饰', cost: 80, affectionBonus: 15 },
-  { name: '稀有宝石', cost: 200, affectionBonus: 30 },
+  { name: '小礼物', cost: 20, affectionBonus: 5, desc: '系着暗金丝带的蜜糖点心与绒花发饰，不贵重，却足够讨她展颜一笑。' },
+  { name: '精美首饰', cost: 80, affectionBonus: 15, desc: '镶着碎月光石的银链颈饰与耳坠，贴着锁骨或耳尖晃动时格外衬肤色。' },
+  { name: '稀有宝石', cost: 200, affectionBonus: 30, desc: '火彩流转的深绯魔晶胸针，唯有馆主真正放在心尖上的宠儿才配戴在胸前。' },
 ]
 
 export function canGiveGiftToday(save: GameSave): boolean {
@@ -145,13 +147,16 @@ export function endDay(save: GameSave, rng: () => number = Math.random): GameSav
   const incidentGirls = nightlyIncidents(rested.map((g) => compactMemory(g, save.currentDay)), save.currentDay + 1, rng)
   // 体质：药效到期的清掉；长期调教到了门槛的觉醒（永久）
   const traitNotes: string[] = []
-  const girls = incidentGirls.map((g) => {
+  const traitGirls = incidentGirls.map((g) => {
     const ex = expireBodyTraits(g, save.currentDay + 1)
     const aw = awakenBodyTraits(ex.girl, save.currentDay + 1)
     if (ex.expired.length) traitNotes.push(`${g.name}的${ex.expired.map((id) => getBodyTrait(id)!.name).join('、')}药效过了`)
     if (aw.awakened.length) traitNotes.push(`${g.name}觉醒了${aw.awakened.map((id) => getBodyTrait(id)!.name).join('、')}（永久）`)
     return aw.girl
   })
+  // 馆内横向互动（P4：确定性判定，不消耗 rng）
+  const houseStep = advanceHouseEvents(save, traitGirls, save.currentDay + 1)
+  const girls = houseStep.girls
   // 馆食按人数，再扣调教场景维护费；金币不够就扣到 0（馆食优先）
   const boardDue = boardCost(save)
   const upkeepDue = sceneUpkeep(save.player)
@@ -159,10 +164,26 @@ export function endDay(save: GameSave, rng: () => number = Math.random): GameSav
   const boardPaid = Math.min(boardDue, gold)
   const upkeepPaid = Math.min(upkeepDue, gold - boardPaid)
   const paid = boardPaid + upkeepPaid
-  const charged: GameSave = paid ? { ...save, player: { ...save.player, gold: save.player.gold - paid } } : save
+  const afterUpkeepPlayer = paid ? { ...save.player, gold: save.player.gold - paid } : save.player
+  // 周度商会评级考核（P5：每满 7 天评定一次）
+  const wk = advanceWeeklyMilestone(save, afterUpkeepPlayer)
+  const charged: GameSave = {
+    ...save,
+    player: wk.player,
+    ...(wk.milestones ? { milestones: wk.milestones } : {}),
+  }
   const restNote = restSummary(save, plan)
   // 小结的「支出」只算白天花掉的；馆食和维护费单独记，不并进 spent
-  const lastDaySummary = { ...buildDaySummary(save, girls), ...(upkeepPaid ? { upkeep: upkeepPaid } : {}), ...(boardPaid ? { board: boardPaid } : {}), ...(nightNote ? { night: nightNote } : {}), ...(restNote ? { rest: restNote } : {}), ...(traitNotes.length ? { bodyTraits: traitNotes.join('；') } : {}) }
+  const lastDaySummary = {
+    ...buildDaySummary(save, girls),
+    ...(upkeepPaid ? { upkeep: upkeepPaid } : {}),
+    ...(boardPaid ? { board: boardPaid } : {}),
+    ...(nightNote ? { night: nightNote } : {}),
+    ...(restNote ? { rest: restNote } : {}),
+    ...(traitNotes.length ? { bodyTraits: traitNotes.join('；') } : {}),
+    ...(houseStep.summaryNote ? { houseEvent: houseStep.summaryNote } : {}),
+    ...(wk.milestoneNote ? { milestone: wk.milestoneNote } : {}),
+  }
   const next = { ...charged, currentDay: save.currentDay + 1, girls }
   return {
     ...charged,
@@ -172,8 +193,9 @@ export function endDay(save: GameSave, rng: () => number = Math.random): GameSav
     actionsUsedToday: 0,
     appearedToday: [],
     machineNightGirlId: undefined,
+    ...(houseStep.houseEvents ? { houseEvents: houseStep.houseEvents } : {}),
     girls,
-    dailyGuests: nextDayGuests(save, save.currentDay + 1, girls),
+    dailyGuests: nextDayGuests(charged, save.currentDay + 1, girls),
   }
 }
 
@@ -221,9 +243,27 @@ export function pickArrivalLeader(girls: MonstGirl[], newGirlId: string): Arriva
 }
 
 export function arrivalFallbackText(leader: ArrivalLeader, playerName: string, newGirl: MonstGirl): string {
-  return leader.kind === 'girl'
-    ? `${leader.girl.name}领着${newGirl.name}在馆里转了一圈，把规矩一条条交代清楚，末了拍拍她的肩：「以后就是自己人了。」`
-    : `${playerName}亲自把${newGirl.name}领进门，带她看过房间和大厅。${newGirl.name}四处打量着，神情还有些拘谨。`
+  if (leader.kind === 'girl') {
+    const g = leader.girl
+    const p = `${g.personality} ${g.personalityTags}`
+    if (/病娇|独占|嫉妒|scheming|monopolizing/i.test(p)) {
+      return `${g.name}笑吟吟地替馆主拦在门前，领着${newGirl.name}穿过熏香长廊，指尖轻点规矩牌：「馆里的活计我都会教你……只是馆主身边的位子，妹妹可要守好分寸哦。」`
+    }
+    if (/母性|包容|温柔|宠溺|motherly/i.test(p)) {
+      return `${g.name}温声上前牵起${newGirl.name}略显冰凉的手，带着她看遍厢房与浴池，末了替她理好鬓发：「别怕，到了馆里就是自己人，有不懂的尽管来找姐姐。」`
+    }
+    if (/高傲|傲娇|自尊|女王|tsundere/i.test(p)) {
+      return `${g.name}抱臂打量了新人一眼，还是领着${newGirl.name}把前厅后院走了一遭，哼了一声别开脸：「规矩只讲一遍，跟紧点——以后别给馆里丢脸。」`
+    }
+    return `${g.name}领着${newGirl.name}在暖灯摇曳的回廊里转了一圈，把馆里的规矩一条条交代清楚，末了拍拍她的肩：「放宽心，以后就是自己人了。」`
+  }
+  const np = `${newGirl.personality} ${newGirl.personalityTags}`
+  const reaction = newGirl.obedience < 25 || /高傲|倔强|抗拒/.test(np)
+    ? `${newGirl.name}微抿着唇打量暗金帷幔与烛火，指尖攥紧衣角，眼里还带着几分不服输的戒备。`
+    : newGirl.lewdness >= 50
+      ? `${newGirl.name}嗅着空气里微甜的熏香，目光掠过丝绒软榻时耳尖微红，唇角却浮起一丝意味深长的笑意。`
+      : `${newGirl.name}四处打量着熏香缭绕的厢房与回廊，尾音轻颤地应了一声，神情还有些初来乍到的拘谨。`
+  return `${playerName}亲自提灯把${newGirl.name}领进门，带她走过前厅、浴场与寝居。${reaction}`
 }
 
 export function arrivalPromptNote(leader: ArrivalLeader, playerName: string, newGirl: MonstGirl): string {

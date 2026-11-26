@@ -48,8 +48,9 @@ export default function HomePage() {
   return (
     <div className="h-screen flex flex-col items-center justify-center bg-background px-6 gap-8">
       <div className="text-center space-y-2">
+        <p className="text-[11px] uppercase tracking-[0.3em] text-amber-400/60">Velvet &amp; Gold · Brothel Chronicle</p>
         <h1 className="text-2xl font-bold gold-text tracking-widest">魔物娘娼馆</h1>
-        <p className="text-sm text-muted-foreground">未检测到存档，请选择开始方式</p>
+        <p className="text-xs text-muted-foreground leading-relaxed max-w-xs">暗金帷幔低垂，熏香与烛火已备妥——请推门执掌你的不夜欢馆，或唤醒旧日账册。</p>
       </div>
 
       <div className="flex flex-col w-full max-w-xs gap-3">
@@ -57,7 +58,7 @@ export default function HomePage() {
           className="h-12 text-sm font-semibold glow-btn"
           onClick={() => router.push('/setup')}
         >
-          新游戏
+          点亮粉灯 · 开启新档
         </Button>
 
         <Button

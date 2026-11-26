@@ -134,9 +134,9 @@ export function speechBand(h: Heat, justClimaxed = false): SpeechBand {
 }
 const GIRL_BAND: Record<SpeechBand, string> = {
   从容: '说话完整、按平常的口吻，只在语气里透出一点期待或紧张',
-  动摇: '呼吸开始乱，句子偶尔停顿、语尾发颤，会下意识地掩饰',
-  慌乱: '句子频频被喘息打断、词不成句，口癖还在但变了形，开始顾不上掩饰',
-  临界: '只能断断续续吐出词语、对方的名字和口癖的碎片，重复、哭腔，身体先于语言',
+  动摇: '呼吸开始乱，句子偶尔停顿、语尾发颤、口吃，偶尔一声短促的惊叫，会下意识地掩饰',
+  慌乱: '多数台词夹一声淫叫，「齁」接拉长的元音，带 ❤ 和叠感叹号，句子被打断、词开始重复，口癖还在但变了形',
+  临界: '一两句长串淫叫（齁哦哦哦哦哦——！！❤❤），其余句子碎成半句或喘息，同一个词三连，只剩词语、对方的名字和口癖的碎片，哭腔，身体先于语言',
   高潮: '本回合要写出她的高潮：具体到身体的收缩、颤抖与体液，台词只剩破碎的音节与口癖残片，之后是余韵里的喘息',
 }
 const GUEST_BAND: Record<SpeechBand, string> = {
@@ -195,25 +195,43 @@ export function initTrainingHeat(girl: MonstGirl): HeatState {
   }
 }
 
-/** 调教的一回合：她按阶段 + 开发部位的敏感 + 用词推进；调教者（馆主）快感涨得慢一些 */
-export function trainingHeatTurn(state: HeatState, girl: MonstGirl, turn: number, text: string, zone?: SensitivityZone): HeatState {
-  const i = TRAINING_PHASE(turn)
+export interface TrainingHeatOpts {
+  /** 三段调教的当前阶段（0 施压试探 / 1 破防深入 / 2 刻印余韵） */
+  stageIndex?: number
+  /** 本回合命中调教方向/道具/敏感带关键词 */
+  onTopic?: boolean
+  /** 本回合现场新追加的道具数 */
+  newProps?: number
+}
+
+/** 调教的一回合：她按阶段 + 开发部位的敏感 + 对口 + 用词推进；调教者（馆主）快感涨得慢一些 */
+export function trainingHeatTurn(
+  state: HeatState,
+  girl: MonstGirl,
+  turn: number,
+  text: string,
+  zone?: SensitivityZone,
+  opts?: TrainingHeatOpts,
+): HeatState {
+  const i = opts?.stageIndex !== undefined ? Math.max(1, Math.min(3, opts.stageIndex + 1)) : TRAINING_PHASE(turn)
   const intense = INTENSE_WORDS.some((w) => text.includes(w))
   const gentle = !intense && GENTLE_WORDS.some((w) => text.includes(w))
   const wordMult = intense ? 1.3 : gentle ? 0.8 : 1
+  const topicMult = opts?.onTopic ? 1.25 : 1
+  const propBurst = (opts?.newProps ?? 0) * PLAY_PLEASURE
   const zv = zone ? girl.sensitivities?.[zone] : undefined
   const zoneMult = zv === undefined ? 1 : ZONE_PLEASURE_MULT[sensitivityLevelOf(girl, zv)]
   const just: string[] = []
   const step = (h: Heat, dA: number, dP: number, who: string): Heat => {
-    let arousal = clamp(h.arousal + dA)
+    let arousal = clamp(h.arousal + dA + (gentle ? 3 : 0))
     let pleasure = clamp(h.pleasure + dP * (arousal >= 60 ? 1.2 : 1))
     let climaxes = h.climaxes
     if (pleasure >= HEAT_MAX) { climaxes += 1; pleasure = CLIMAX_RESET_PLEASURE; arousal = clamp(arousal - CLIMAX_AROUSAL_DROP); just.push(who) }
     return { arousal: r1(arousal), pleasure: r1(pleasure), climaxes }
   }
   const h = state.girls[girl.id] ?? { arousal: 0, pleasure: 0, climaxes: 0 }
-  const g = step(h, STEP_AROUSAL[i] * (0.6 + girl.lewdness / 100), STEP_PLEASURE[i] * zoneMult * wordMult, girl.id)
-  const trainer = step(state.guest, STEP_AROUSAL[i], STEP_PLEASURE[i] * TRAINER_PLEASURE_MULT * wordMult, 'guest')
+  const g = step(h, STEP_AROUSAL[i] * (0.6 + girl.lewdness / 100) * topicMult, STEP_PLEASURE[i] * zoneMult * wordMult * topicMult + propBurst, girl.id)
+  const trainer = step(state.guest, STEP_AROUSAL[i] * topicMult, STEP_PLEASURE[i] * TRAINER_PLEASURE_MULT * wordMult, 'guest')
   const together = state.together || (just.includes('guest') && just.length > 1)
   return { guest: trainer, girls: { [girl.id]: g }, justClimaxed: just, together }
 }

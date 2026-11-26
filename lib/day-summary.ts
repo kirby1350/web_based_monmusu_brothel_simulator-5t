@@ -26,6 +26,9 @@ export interface DaySummary {
   rest?: string
   /** 体质变化：药效到期 / 长期调教觉醒 */
   bodyTraits?: string
+  /** 馆内横向互动或周度里程碑简报 */
+  houseEvent?: string
+  milestone?: string
 }
 
 /** 「差一点」成为回头客的满意度线 */

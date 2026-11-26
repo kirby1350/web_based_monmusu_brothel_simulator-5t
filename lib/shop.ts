@@ -128,7 +128,12 @@ export const upgradeTrainingRoom = (save: GameSave) => upgrade(save, 'trainingRo
 // ─── 改造药剂（体质，临时）与解药 ─────────────────────────────────────────────
 
 export const potionInvId = (id: BodyTraitId) => `potion_${id}`
-export const ANTIDOTE = { id: 'antidote', name: '解药', price: 60 }
+export const ANTIDOTE = {
+  id: 'antidote',
+  name: '解药',
+  price: 60,
+  desc: '月光草与净水蒸馏出的澄澈药液，饮下后微凉入腑，能温和散去体内尚未扎根的改造药力。',
+}
 
 export function buyBodyPotion(save: GameSave, id: BodyTraitId): ShopResult {
   const t = getBodyTrait(id)

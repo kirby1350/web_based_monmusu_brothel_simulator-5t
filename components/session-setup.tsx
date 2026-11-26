@@ -124,10 +124,12 @@ export function SessionSetup({ save, onSkip, onLive }: SessionSetupProps) {
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold gold-text">{gu.name}</span>
                     <Badge variant="secondary" className="text-[9px] h-4 px-1">{gu.race}</Badge>
+                    {gu.contract && <Badge variant="secondary" className="text-[9px] h-4 px-1 bg-amber-500/20 text-amber-200 border border-amber-400/40">✦ 契约 ×{gu.contract.bonusMult}</Badge>}
                     <span className="flex-1" />
                     <span className="text-[10px] gold-text">预算 {gu.budget ?? 80}G</span>
                   </div>
                   <p className="text-[11px] text-foreground/80">{gu.desires}</p>
+                  {gu.contract && <p className="text-[10px] text-amber-300/90">专属指名：{gu.contract.label}（满意达标赏金 ×{gu.contract.bonusMult}）</p>}
                   <GuestPrefs guest={gu} girls={girl ? [girl, ...partners] : girls} wardrobe={player.wardrobe ?? []} />
                 </button>
               ))}

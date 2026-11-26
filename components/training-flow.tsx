@@ -61,12 +61,25 @@ export function TrainingFlow({ save, settings, onSaveChange, onBack, onOpenSetti
       )}
       {phase.kind === 'scene' && (
         <TrainingScene player={save.player} girl={phase.plan.girl} settings={settings} cheat={!!save.cheat?.enabled}
+          direction={phase.plan.direction}
           directionLabel={TRAINING_DIRECTIONS.find((d) => d.key === phase.plan.direction)!.label}
+          roomLevel={phase.plan.roomLevel} initialProps={phase.plan.props} outfit={phase.plan.outfit} potionId={phase.plan.potionId}
           scene={phase.plan.scene} day={save.currentDay} zone={phase.plan.zone} drillSkill={phase.plan.direction === 'drill' ? phase.plan.skill : undefined}
           onRemember={(t) => onSaveChange({ ...save, girls: save.girls.map((g) => (g.id === phase.plan.girl.id ? recordQuote(g, t, save.currentDay) : g)) })}
+          onTerms={(id, terms) => onSaveChange({ ...save, girls: save.girls.map((g) => (g.id === id ? { ...g, terms } : g)) })}
+          onGirlImageUpdate={(id, url) => onSaveChange({ ...save, girls: save.girls.map((g) => (g.id === id ? { ...g, imageUrl: url } : g)) })}
           trainingInfo={trainingContext({ ...phase.plan, skip: true, customProps: save.player.customProps })}
           extraPrompt={phase.plan.direction === 'punish' ? incidentPromptLine(phase.plan.girl) : undefined}
-          onFinish={(turns, pleasure, provoke) => settle(phase.plan, 'live', resolveLiveTraining({ ...phase.plan, provoke }, turns, pleasure))} />
+          onFinish={(turns, pleasure, provoke, meta) => settle(
+            phase.plan,
+            'live',
+            resolveLiveTraining(
+              { ...phase.plan, props: meta?.props ?? phase.plan.props, customProps: save.player.customProps, provoke },
+              turns,
+              pleasure,
+              meta,
+            ),
+          )} />
       )}
       {phase.kind === 'result' && (
         <TrainingResultCard mode={phase.mode} before={phase.before} result={phase.result} incident={phase.incident} onBack={onBack} />

@@ -5,6 +5,10 @@ import { useEffect, useState } from 'react'
 import { Settings, Coins, Calendar, Store, Sword, Moon, Zap } from 'lucide-react'
 import { GameSave, MonstGirl, AppSettings } from '@/lib/types'
 import { ImageDisplay } from '@/components/image-display'
+import { StatePortrait } from '@/components/state-portrait'
+import { portraitSlug } from '@/lib/portraits'
+import { CORRUPT_TIERS, corruptTierOf } from '@/lib/terms'
+import { corruptionOf } from '@/lib/terms-mm'
 import { GirlSheet } from '@/components/girl-sheet'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -22,6 +26,8 @@ import { BottomSheet } from '@/components/bottom-sheet'
 import { refreshGuests, refreshCost, refreshesUsed, parseGuestBias, REFRESH_LIMIT, EARLY_GUARANTEE_DAYS } from '@/lib/guest-gen'
 import type { GameTab } from '@/app/game/page'
 import { speechLine, speechRuleFor } from '@/lib/speech-style'
+import { resolveHouseEventChoice } from '@/lib/house-events'
+import { weekProgressInfo, canInviteVipBanquet, inviteVipBanquet } from '@/lib/milestones'
 
 interface DailyHubProps {
   save: GameSave
@@ -153,6 +159,8 @@ export function DailyHub({ save, settings, onSaveChange, onNavigate, onOpenSetti
               {d.night && <p className="text-muted-foreground" data-testid="day-night">{d.night}</p>}
               {d.rest && <p className="text-emerald-300/90" data-testid="day-rest">休养：{d.rest}</p>}
               {d.bodyTraits && <p className="text-fuchsia-300/90" data-testid="day-body-traits">体质：{d.bodyTraits}</p>}
+              {d.houseEvent && <p className="text-amber-200/90" data-testid="day-house-event">馆内：{d.houseEvent}</p>}
+              {d.milestone && <p className="text-amber-300 font-medium" data-testid="day-milestone">商会：{d.milestone}</p>}
               {d.stats.length > 0 && <p className="text-muted-foreground">{d.stats.map((x) => `${x.girl} ${[x.ob && `服${sign(x.ob)}`, x.lw && `淫${sign(x.lw)}`, x.aff && `好${sign(x.aff)}`].filter(Boolean).join(' ')}`).join('｜')}</p>}
               <div className="flex justify-end pt-1">
                 <button className="text-primary font-semibold" data-testid="day-summary-close" onClick={() => onSaveChange(dismissDaySummary(save))}>知道了</button>
@@ -162,7 +170,11 @@ export function DailyHub({ save, settings, onSaveChange, onNavigate, onOpenSetti
         )
       })()}
 
-      {opening && <p className="mx-3 mt-2 text-[11px] italic text-muted-foreground leading-relaxed shrink-0" data-testid="hub-opening">{opening}</p>}
+      {opening && (
+        <p className="mx-4 mt-2 pl-2.5 border-l-2 border-amber-400/40 text-xs prose-novel text-muted-foreground shrink-0" data-testid="hub-opening">
+          {opening}
+        </p>
+      )}
 
       {/* 第一天新手引导（可跳过，进度存档） */}
       {isTutorialVisible(save) && (() => {
@@ -184,34 +196,58 @@ export function DailyHub({ save, settings, onSaveChange, onNavigate, onOpenSetti
         )
       })()}
 
-      {/* 魔物娘横条 */}
-      <div className="border-b border-border px-3 py-2 shrink-0">
-        <div className="flex gap-2 overflow-x-auto pb-1">
+      {/* 魔物娘半身画廊横条（2:3 动态阶段立绘） */}
+      <div className="border-b border-border px-3 py-2.5 shrink-0">
+        <div className="flex gap-2.5 overflow-x-auto pb-1">
           {girls.length === 0 && (
             <button className="text-xs text-muted-foreground px-2 py-3" onClick={() => onNavigate('market')}>馆内还没有魔物娘，去奴隶市场看看 →</button>
           )}
           {girls.map((g) => {
             const st = g.stamina ?? 100
+            const cTier = CORRUPT_TIERS[corruptTierOf(corruptionOf(g))]
+            const hasStageOrImg = !!portraitSlug(g) || !!g.imageUrl
             return (
               <div key={g.id} role="button" tabIndex={0} data-testid={`girl-${g.name}`} onClick={() => setOpenGirlId(g.id)}
                 onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setOpenGirlId(g.id) } }}
-                className={cn('w-16 shrink-0 rounded-lg border bg-card p-1 text-left transition-colors cursor-pointer',
-                  'border-border hover:border-primary/50')}>
-                <div className="relative w-full aspect-square rounded-md overflow-hidden">
-                  <ImageDisplay tags={contextImageTags(g, { exhausted: g.exhausted || (g.stamina ?? 100) < 30, incident: !!g.incident })} settings={settings} cachedUrl={g.imageUrl}
-                    onUrlCached={(url) => onSaveChange({ ...save, girls: girls.map((x) => x.id === g.id ? { ...x, imageUrl: url } : x) })}
-                    alt={g.name} size="sm" className="w-full h-full object-cover" />
-                  {appeared.has(g.id) && <span className="absolute top-0 right-0 text-[8px] bg-black/70 text-amber-300 px-1 rounded-bl">已出场</span>}
+                className={cn(
+                  'group w-24 sm:w-28 shrink-0 rounded-xl border bg-card overflow-hidden text-left transition-all cursor-pointer',
+                  g.isHeadliner
+                    ? 'border-amber-400/85 shadow-[0_0_12px_oklch(0.78_0.16_85/0.30)]'
+                    : 'border-border hover:border-primary/60',
+                )}>
+                <div className="relative w-full aspect-[2/3] overflow-hidden bg-secondary/30">
+                  {hasStageOrImg ? (
+                    <StatePortrait
+                      girl={g}
+                      stateOpts={{ day: save.currentDay }}
+                      className="w-full h-full group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                  ) : (
+                    <ImageDisplay tags={contextImageTags(g, { exhausted: g.exhausted || (g.stamina ?? 100) < 30, incident: !!g.incident })} settings={settings} cachedUrl={g.imageUrl}
+                      onUrlCached={(url) => onSaveChange({ ...save, girls: girls.map((x) => x.id === g.id ? { ...x, imageUrl: url } : x) })}
+                      alt={g.name} size="sm" className="w-full h-full object-cover" />
+                  )}
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
+                  {appeared.has(g.id) && <span className="absolute top-1 right-1 text-[9px] bg-black/75 text-amber-300 px-1.5 py-0.5 rounded border border-amber-400/30">已出场</span>}
+                  {g.isHeadliner && <span className="absolute bottom-6 right-1 text-[9px] bg-amber-400/95 text-black font-bold px-1.5 py-0.5 rounded shadow" data-testid={`headliner-mark-${g.name}`}>头牌</span>}
                   {(() => { const pt = bodyTraitsOf(g, save.currentDay).filter((t) => t.daysLeft !== undefined); return pt.length ? (
-                    <span data-testid={`potion-mark-${g.name}`} title={pt.map(bodyTraitLabel).join('、')} className="absolute top-0 left-0 text-[8px] bg-fuchsia-700/85 text-white px-1 rounded-br">{getBodyTrait(pt[0].id)!.name}·{pt[0].daysLeft}天{pt.length > 1 ? '+' : ''}</span>
+                    <span data-testid={`potion-mark-${g.name}`} title={pt.map(bodyTraitLabel).join('、')} className="absolute top-1 left-1 text-[9px] bg-fuchsia-700/85 text-white px-1.5 py-0.5 rounded">{getBodyTrait(pt[0].id)!.name}·{pt[0].daysLeft}天{pt.length > 1 ? '+' : ''}</span>
                   ) : null })()}
-                  {g.incident && <span data-testid={`incident-mark-${g.name}`} title={`${g.incident.kind}：${g.incident.text}`} className="absolute bottom-0 left-0 text-[8px] bg-rose-600/85 text-white px-1 rounded-tr">{g.incident.kind === '闯祸' ? '闯祸' : '失败'}</span>}
+                  {g.incident && <span data-testid={`incident-mark-${g.name}`} title={`${g.incident.kind}：${g.incident.text}`} className="absolute bottom-6 left-1 text-[9px] bg-rose-600/90 text-white px-1.5 py-0.5 rounded">{g.incident.kind === '闯祸' ? '闯祸' : '失败'}</span>}
+                  <div className="absolute inset-x-1.5 bottom-1 flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-semibold truncate gold-text">{g.name}</span>
+                    <span className="text-[9px] text-rose-200/85 shrink-0">{cTier}</span>
+                  </div>
                 </div>
-                <p className="text-[10px] truncate mt-0.5 gold-text">{g.name}</p>
-                <div className="h-1 rounded-full bg-secondary overflow-hidden" title={`体力 ${st}`}>
-                  <div className={cn('h-full', st >= 50 ? 'bg-emerald-400' : st >= 25 ? 'bg-amber-400' : 'bg-rose-500')} style={{ width: `${st}%` }} />
+                <div className="px-2 py-1.5 space-y-1">
+                  <div className="h-1.5 rounded-full bg-secondary overflow-hidden" title={`体力 ${st}`}>
+                    <div className={cn('h-full transition-all', st >= 50 ? 'bg-emerald-400' : st >= 25 ? 'bg-amber-400' : 'bg-rose-500')} style={{ width: `${st}%` }} />
+                  </div>
+                  <div className="flex items-center justify-between text-[9px] text-muted-foreground tabular-nums">
+                    <span data-testid={`stamina-${g.name}`}>体力 {st}</span>
+                    <span className="truncate max-w-[4.5em]">{g.race}</span>
+                  </div>
                 </div>
-                <p className="text-[9px] text-muted-foreground" data-testid={`stamina-${g.name}`}>体力 {st}</p>
               </div>
             )
           })}
@@ -220,10 +256,77 @@ export function DailyHub({ save, settings, onSaveChange, onNavigate, onOpenSetti
 
       {notice && <div className="mx-4 mt-2 bg-primary/10 border border-primary/30 rounded-lg px-3 py-1.5 text-xs text-primary" data-testid="notice">{notice}</div>}
 
+      {/* 馆内横向人设互动抉择卡（P4） */}
+      {save.houseEvents?.pending && (() => {
+        const ev = save.houseEvents.pending
+        return (
+          <div className="mx-4 mt-2 rounded-xl border border-amber-400/40 bg-amber-500/5 px-3 py-2.5 space-y-1.5 shrink-0" data-testid="house-event-card">
+            <p className="text-xs font-semibold gold-text">{ev.title}</p>
+            <p className="text-[11px] text-foreground/85 leading-relaxed">{ev.body}</p>
+            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+              {ev.choices.map((ch) => (
+                <button
+                  key={ch.id}
+                  data-testid={`house-choice-${ch.id}`}
+                  onClick={() => {
+                    const r = resolveHouseEventChoice(save, ch.id)
+                    onSaveChange(r.save)
+                    if (r.message) flash(r.message)
+                  }}
+                  className="rounded-lg border border-amber-400/35 bg-card/80 px-2 py-1.5 text-left hover:border-amber-400 hover:bg-amber-400/10 transition-colors"
+                >
+                  <p className="text-[11px] font-medium text-amber-300">{ch.label}</p>
+                  <p className="text-[9px] text-muted-foreground leading-snug">{ch.hint}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* 周度商会进度条与双周大贵族包场请帖（P5） */}
+      {(() => {
+        const wp = weekProgressInfo(save)
+        const vipReady = canInviteVipBanquet(save)
+        return (
+          <>
+            {wp.crisis && (
+              <div className="mx-4 mt-2 rounded-lg border border-rose-500/50 bg-rose-950/30 px-3 py-1.5 text-[11px] text-rose-200 shrink-0" data-testid="guild-crisis-banner">
+                ⚠ 商会破产稽查警告：严苛模式下已连续两周未达营收定额，本周请务必冲刺达标以解除危机！
+              </div>
+            )}
+            {vipReady && (
+              <div className="mx-4 mt-2 rounded-xl border border-amber-400/50 bg-amber-500/10 px-3 py-2 flex items-center justify-between gap-2 shrink-0" data-testid="vip-banquet-invite">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold gold-text">✦ 王都大贵族包场请帖</p>
+                  <p className="text-[10px] text-muted-foreground">双周限一次高难贵宾登门（挑剔 −10，达成「极乐」额外赏 120G 与专属称号）</p>
+                </div>
+                <Button size="sm" className="h-7 text-[11px] shrink-0 glow-btn" data-testid="btn-accept-vip"
+                  onClick={() => {
+                    const r = inviteVipBanquet(save)
+                    if (r.ok) { onSaveChange(r.save); flash(r.message) } else flash(r.error)
+                  }}>
+                  接下请帖
+                </Button>
+              </div>
+            )}
+          </>
+        )
+      })()}
+
       {/* 今日客人（设施 / 商店 已移到底部导航的「设施」「市场」） */}
       <div className="flex-1 min-h-0 flex flex-col">
         <div className="mx-4 mt-2 flex items-center gap-1.5 shrink-0">
           <p className="text-xs font-semibold gold-text">今日客人（{guests.length}）</p>
+          {(() => {
+            const wp = weekProgressInfo(save)
+            return (
+              <span className={cn('text-[9px] px-1.5 py-0.5 rounded border tabular-nums', wp.earned >= wp.target ? 'border-emerald-500/40 text-emerald-300' : 'border-border text-muted-foreground')}
+                title={`第 ${wp.week} 周商会营收挑战（第 ${wp.dayInWeek}/7 天）：达标获声望 +5 与精力药`}>
+                周营收 {wp.earned}/{wp.target}G
+              </span>
+            )
+          })()}
           <span className="flex-1" />
           {(() => {
             const c = refreshCost(save, false), ct = refreshCost(save, true)
@@ -243,7 +346,7 @@ export function DailyHub({ save, settings, onSaveChange, onNavigate, onOpenSetti
         {getTheme(player.storeTheme) && <p className="mx-4 text-[9px] text-pink-300/80 shrink-0" data-testid="hub-theme">主题：{getTheme(player.storeTheme)!.label}（冲突的客人不上门）</p>}
         {save.currentDay <= EARLY_GUARANTEE_DAYS && <p className="mx-4 text-[9px] text-muted-foreground shrink-0">开业头 {EARLY_GUARANTEE_DAYS} 天：至少有一位客人适合馆里的姑娘。</p>}
         <div className="flex-1 overflow-y-auto px-4 py-2">
-          <div className="space-y-2" data-testid="guest-list">
+          <div className={cn('gap-2', guests.length > 1 ? 'grid grid-cols-1 lg:grid-cols-2' : 'space-y-2')} data-testid="guest-list">
             {guests.length === 0 && <p className="text-xs text-muted-foreground">今天的客人都接待完了。</p>}
             {guests.map((gu) => (
               <div key={gu.id} className="rounded-lg border border-border bg-card px-3 py-2 space-y-1" data-testid="guest-card">
@@ -251,10 +354,13 @@ export function DailyHub({ save, settings, onSaveChange, onNavigate, onOpenSetti
                   <span className="text-xs font-semibold gold-text">{gu.name}</span>
                   <Badge variant="secondary" className="text-[9px] h-4 px-1">{gu.race}</Badge>
                   {(gu.visits ?? 0) > 0 && <Badge variant="secondary" className="text-[9px] h-4 px-1 bg-pink-500/15 text-pink-300">回头客</Badge>}
+                  {gu.isVipBanquet && <Badge variant="secondary" className="text-[9px] h-4 px-1 bg-amber-400/25 text-amber-200 border border-amber-400/50">👑 包场贵宾</Badge>}
+                  {gu.contract && <Badge variant="secondary" className="text-[9px] h-4 px-1 bg-amber-500/20 text-amber-200 border border-amber-400/40" data-testid="guest-contract-badge">✦ 契约 ×{gu.contract.bonusMult}</Badge>}
                   <span className="flex-1" />
                   <span className="text-[10px] gold-text">预算 {gu.budget ?? 80}G</span>
                 </div>
                 <p className="text-[11px] text-foreground/80">{gu.desires}</p>
+                {gu.contract && <p className="text-[10px] text-amber-300/90">专属指名：{gu.contract.label}</p>}
                 <GuestPrefs guest={gu} girls={girls} wardrobe={player.wardrobe ?? []} />
               </div>
             ))}

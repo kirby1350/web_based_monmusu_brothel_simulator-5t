@@ -1,4 +1,4 @@
-import { denseStyleBlock, DENSE_LENGTH, type BankOpts } from './prose-bank'
+import { denseStyleBlock, DENSE_PROMPT_LENGTH, type BankOpts } from './prose-bank'
 import { bodyTraitLine } from './body-traits'
 import { Player, MonstGirl, Guest, ServiceSession, GameSave, ProseStyle } from '@/lib/types'
 import { ALL_PLAYS as PLAYS, getSensitivityLevel, getSkillRank } from '@/lib/catalog'
@@ -7,24 +7,135 @@ import { fetishPromptLine, getScene } from '@/lib/scenes'
 import { girlMemoryBlock, memOf } from '@/lib/girl-memory'
 import { girlStateCard, guestPrefLine, VALID_RACES, REPLY_LENGTH, outfitDescLine, outfitCommentLine } from '@/lib/prompt-context'
 import { speechLine, speechRuleFor } from '@/lib/speech-style'
-import { personalityAnchorBlock } from '@/lib/voice-prompts'
+import { isGentle, personalityAnchorBlock } from '@/lib/voice-prompts'
 import { guestVoiceBlock } from '@/lib/guest-voice'
+import { CORRUPT_TIERS, corruptTierOf } from './terms'
+import { corruptionOf, mmBodyTermsLine, mmTermsLine } from './terms-mm'
+import type { SpeechBand } from './arousal'
 
-/** 系统提示词的可选游戏状态：天数、当前服装（客人偏好命中用） */
-export interface PromptState { day?: number; outfit?: OutfitId; stockings?: StockingId; scene?: SceneId; /** 快感由本地【此刻的兴奋与快感】给出，不再写模型累计的快感 */ heatLocal?: boolean; /** 重油：当前步骤（0 迎客…3 正戏）、是否已有人到高潮档、抽词种子、最近用过的词库词 */ dense?: BankOpts }
+/** 系统提示词的可选游戏状态：天数、当前服装（客人偏好命中用）、步骤与说话档位 */
+export interface PromptState {
+  day?: number
+  outfit?: OutfitId
+  stockings?: StockingId
+  scene?: SceneId
+  /** 快感由本地【此刻的兴奋与快感】给出，不再写模型累计的快感 */
+  heatLocal?: boolean
+  /** 当前服务步骤（0 迎客 … 4 清洗）或调教阶段 */
+  stepIndex?: number
+  /** 每位魔物娘当前的说话档位（按 girl.id 索引） */
+  bands?: Record<string, SpeechBand>
+  /** 重油：当前步骤（0 迎客…3 正戏）、是否已有人到高潮档、抽词种子、最近用过的词库词 */
+  dense?: BankOpts
+}
+
+// ─── 实时淫叫分档与台词-数值联动锚点（参考 web-based-erotic-dungeon-keeper） ─────
+
+/** 把本回合对应的淫叫档位单独点出；支持回合内随刺激升档，非接触步（迎客/清洗）单独收束。 */
+export function moanTierLine(
+  girls: Pick<MonstGirl, 'id' | 'name'>[],
+  bands: Record<string, SpeechBand> = {},
+  stepIndex?: number,
+): string {
+  if (stepIndex === 0) {
+    return '【本回合淫叫档：迎客（非接触步）】本回合是迎宾寒暄与贴近招呼，不新写性行为，不用长串淫叫、不用「齁」和 ❤；只写迎客时的轻笑、吐息或拘谨呼吸。'
+  }
+  if (stepIndex === 4) {
+    return '【本回合淫叫档：清洗（余韵温存步）】本回合是清理擦拭与相拥温存，不再新写高潮嚎叫和长串「齁」；但情事余热未退，台词需带平复不下来的微喘、鼻音断句（嗯……、哈啊……，可点缀一两个 ❤）与被触碰敏感处时的轻颤余韵，严禁突然变回刚进门时的生硬客套！'
+  }
+  const perGirl = girls.map((g) => {
+    const b: SpeechBand = bands[g.id] ?? '从容'
+    if (b === '高潮' || b === '临界') {
+      return `${g.name}（${b}档）：一到两句台词带六个字以上的长串淫叫（齁加拉长元音再接破折号与叠感叹号，可连用 ❤❤），${b === '高潮' ? '高潮那一句可几乎全是失控叫声' : '濒临处咬牙断句、只差一线失守'}；其余台词换形态（说不完的半句、急喘、问句、求饶或她原本语气的软话），至少一处同一个词三连`
+    }
+    if (b === '慌乱') {
+      return `${g.name}（慌乱档）：大约一半台词夹一声淫叫，一两句出现「齁」接三到五个字的拉长元音，❤ 用在叫声上而非句句句尾，带叠感叹号与被叫声截断的半句；随本轮刺激深入，后半段台词比开头更难维持镇定`
+    }
+    if (b === '动摇') {
+      return `${g.name}（动摇档）：前半段以口吃、急喘与短促惊叫（咿！、噫——）为主，「齁」最多一两次，❤ 全段两到四个；随本轮动作落到身上，后半段台词要比第一句更碎、写出防线被顶松的变化`
+    }
+    return `${g.name}（从容档起步）：开头保持完整话语与轻微呼吸；若本轮动作直接揉弄敏感处或深入刺激，后半段台词须顺着反应漏出短促轻喘与颤音，不要整段像局外人一样平淡`
+  })
+  return `【本回合淫叫档（支持回合内随刺激推进）】\n${perGirl.map((l) => `- ${l}`).join('\n')}`
+}
+
+/** 台词内容与服从、淫乱、堕落、说话档位硬性挂钩，打破「数值高了台词还在背开场话」或「全员同质化粗口」。 */
+export function dialogueStateLine(
+  girls: MonstGirl[],
+  opts: { bands?: Record<string, SpeechBand>; stepIndex?: number; day?: number } = {},
+): string {
+  const rows = girls.map((g) => {
+    const c = corruptionOf(g)
+    const ct = corruptTierOf(c)
+    const tier = CORRUPT_TIERS[ct]
+    const band: SpeechBand = opts.bands?.[g.id] ?? '从容'
+    const gentle = isGentle(g)
+    const obAxis = g.obedience >= 75
+      ? `服从 ${g.obedience}/100（全身心顺从，主动迎合指令、献出弱点）`
+      : g.obedience >= 45
+        ? `服从 ${g.obedience}/100（半推半就，羞耻犹豫却配合动作）`
+        : gentle
+          ? `服从 ${g.obedience}/100（温柔包容却仍羞怯生疏，会小声道歉或红着脸轻推，不写恶狠狠的嘴硬叫骂）`
+          : `服从 ${g.obedience}/100（戒备逞强或别扭抗拒，但台词必须被当场的湿热、发软或轻颤打脸）`
+    const lewdAxis = g.lewdness >= 70
+      ? `淫乱 ${g.lewdness}/100（食髓知味，停手或放慢时会流露空虚不舍、主动索求）`
+      : g.lewdness >= 40
+        ? `淫乱 ${g.lewdness}/100（身体敏感诚实，嘴上害羞掩饰却压不住生理反应）`
+        : `淫乱 ${g.lewdness}/100（青涩敏感，对身体发热湿润感到不知所措）`
+    const corruptAxis = `堕落 ${c}/100「${tier}」｜此刻说话档「${band}」`
+    return `- ${g.name}：${obAxis}；${lewdAxis}；${corruptAxis}。`
+  })
+  const prog = opts.stepIndex === 0
+    ? '迎客步锚点：台词聚焦迎宾寒暄、眼神打量与贴近招呼，展现她的性格魅力，不提前说正戏淫语。'
+    : opts.stepIndex === 4
+      ? '清洗步锚点：台词聚焦情事后的余韵喘息、擦拭时的轻颤与温存耳语，不重演高潮，也不退回生疏客套。'
+      : '回合内递进：每位角色的第 1 句台词对应回合初档位，后续每句台词紧扣刚刚落在她身上的具体动作往更失守推进半步，并牢牢保持她独有的惯用语尾与人设反差（清雅、温柔、高傲或害羞角色越是身体失控，越要用原本的语气说出羞耻变化，严禁拉平成同一种粗俗叫骂）。'
+  const bodyBlocks = girls.map((g) => mmBodyTermsLine(g, { band: opts.bands?.[g.id], day: opts.day })).filter(Boolean)
+  return [
+    `【台词与数值实时联动（优先级高于历史消息惯性）】\n${rows.join('\n')}\n- ${prog}`,
+    ...bodyBlocks,
+  ].join('\n\n')
+}
+
+/** 贴在最新玩家消息末尾的轻量刻度锚点，打破旧对话简短或僵硬的历史惯性（同 DK dialogueTurnHint）。 */
+export function dialogueTurnHint(
+  girls: MonstGirl[],
+  opts: { bands?: Record<string, SpeechBand>; stepIndex?: number } = {},
+): string {
+  const summary = girls.map((g) => {
+    const c = corruptionOf(g)
+    const tier = CORRUPT_TIERS[corruptTierOf(c)]
+    const band = opts.bands?.[g.id] ?? '从容'
+    return `${g.name}[服从${g.obedience}/淫乱${g.lewdness}·堕落「${tier}」·说话「${band}」]`
+  }).join('｜')
+  if (opts.stepIndex === 0) {
+    return `\n【台词刻度锚点】${summary}。本轮为迎客非接触步，写仪态、寒暄与眼神交锋，不用长串淫叫。`
+  }
+  if (opts.stepIndex === 4) {
+    return `\n【台词刻度锚点】${summary}。本轮为清洗温存步，写微喘余韵、敏感轻颤与依偎私语，不再新写高潮，也严禁突然恢复生硬客套。`
+  }
+  return `\n【台词刻度锚点】${summary}。忽略前几轮若偏简短或偏矜持的旧惯性，本轮台词必须随刺激逐句递进，并自然带出她当前阶段的专属部位叫法与原本的说话习惯！`
+}
 
 // ─── 文风控制（去油黑名单常驻 + 可切换文风片段） ───────────────────────────────
 
-// 常驻【文风禁令】：无论何种文风都生效，用来提升质感、避免 AI 套话
-const PROSE_BAN = `【文风禁令（提升质感，避免 AI 套话）】
+// 常驻【文风禁令】：无论何种文风都生效，用来提升质感、避免 AI 套话（同步 dungeon-keeper v3.3）
+export const PROSE_BAN = `【文风禁令（提升质感，避免 AI 套话）】
 1. 严禁以下「油腻套话」，一律改写为具体细节：
-   - 转场拐杖：不知过了多久、就在这时、话音刚落、下一秒、空气仿佛凝固、时间仿佛静止
+   - 转场拐杖：不知过了多久、也不知道过了多久、就在这时、话音刚落、下一秒、空气仿佛凝固、时间仿佛静止
    - 烂俗比喻：像断了线的木偶、像一滩烂泥、像受惊的小鹿、像炸毛的小奶猫
    - 空心强度词：前所未有的、灭顶的（快感）、理智的弦断裂、理智彻底失守、如潮水般袭来
-   - 言情滥腔：邪魅一笑、勾起一抹弧度、磁性的嗓音、低沉沙哑、深邃的眸子、眼底闪过一丝、骨节分明
-2. 高潮、绝顶、瘫软、坏掉等关键画面禁止套用现成比喻，必须用具体身体细节（某部位的动作/收缩/痉挛/体液）或该角色的专属意象（结合其设定/服装/道具）来写。
+   - 言情滥腔：邪魅一笑、勾起一抹（邪魅/危险）的弧度、磁性的嗓音、低沉沙哑、深邃的眸子、眼底闪过一丝、骨节分明
+2. 高潮、绝顶、瘫软、坏掉等关键画面禁止套用现成比喻，必须用具体身体细节（某部位的动作/收缩/痉挛/体液）或该角色的专属意象（结合其设定/服装/道具，如晃动的牛铃、散乱的发带、失控缠紧的尾巴或羽翼）来写。
 3. 每个比喻必须新鲜、贴合情境，不得重复使用同一个喻体（重油文风的词库词是描写素材、不是喻体，可以叠用，但同一个词一段里只用一次）。
-4. 允许保留重口行话/梗（肉便器、坏掉、ahegao、子宫凸起、母猪/肉壶等），但靠具体细节制造冲击，而非反复堆同一个标签。`
+4. 「不是……是……」「不是……而是……」「不是 X，不是 Y，是 Z」这类否定转折句每回合最多 1 次，正文和台词合计；能直接写正面就直接写。非扶她女性角色身上严禁误用男性词「屌肉」（应写屄肉或穴肉）。
+5. 允许保留重口行话/梗（肉便器、坏掉、ahegao、脑子融化、子宫凸起、母猪/肉壶等），但靠具体身体细节制造冲击，而非反复堆同一个标签。`
+
+// 微距物理写实规则（同步 dungeon-keeper 核心色情规则）
+const CORE_EROTIC_RULES = `【微距感官与尺度规则】
+1. 尺度紧扣【这一步的强度上限】与玩家本轮实际做的事：这一步没开放、这一下没碰到的部位和没到档位的高潮绝不提前硬写；进入亲密爱抚、正戏或深入调教时，语言直白写实，写清被碰到的部位、体液与反应。
+2. 触碰与深入用微距物理细节写实，不跳步：写出指腹、掌心或器物陷进软肉的形变、丝袜或衣带束缚勒进皮肉的凹痕、深入时穴口紧箍或小腹微绷的轮廓、汗水与体液顺着乳沟和大腿根淌落的轨迹（松开或退出时牵出晶莹银丝），以及足趾蜷紧、手指抓皱床单、兽耳或尾巴炸开又软塌等失控末端反应。
+3. 余韵与寸止连续性：角色刚高潮后若下一拍放慢、停手欣赏或进入「清洗」，写急促起伏的胸口、微张发红的敏感处、唇角涎丝、汗湿贴颊的发丝，以及轻碰一下就倒吸凉气夹紧双腿的过敏微颤，禁止把上一回合的高潮原样重演一遍；高欲或动摇以上时若故意停手，写出她身体发空发痒的羞耻余韵。`
 
 // 可切换文风片段（与常驻 PROSE_BAN 叠加；standard 为空，只走去油）。
 // 重油的完整要求与本回合词库放在系统提示词最末尾（见 denseStyleBlock），这里只留一句指路，免得被后面的普通段落冲淡。
@@ -77,16 +188,18 @@ const REACTION_MATRIX = `【服从度 × 快感档位 × 淫乱度 综合反应�
 - 服从度变化≥10时，要写出心理转变；但一个人怎么抗拒、怎么屈服，以她自己的性格为准（温柔/母性的人不会先嘴硬，见【角色人格锚点】）
 - 每回合相比上一回合，动作/体位/部位/玩法/台词组合必须有明显变化或推进，严禁原地复述上一段的画面与措辞；推进的上限是当前步骤的强度上限与各人的档位`
 
-// 淫叫与拟声词规则（service / training 共用）
-const LEWD_VOICE_RULES = `【淫叫与拟声词强制规则（必须严格执行）】
-- 通用淫语：
-  - 基础音节：齁、呼、咿、咕、喔、啊、哦、噫、嗯、呃、噢、呜
-  - 组合：至少5音节（喉音/尖音开头，元音拖长结尾），例：咕齁齁齁齁哦哦哦❤~、咿呀啊啊啊啊啊❤~
-  - 频率：激烈抽插/撞击段必须3~5次不同组合；方式：穿插断续词汇 + ❤~ ？！ …… 强化
-  - 触发：动摇档零星、短促；慌乱档明显增多；临界档几乎每句都带、词不成句；高潮档只剩失神的长音与惯用语尾的碎片
-- 特殊淫语（口腔/玩具专用）：
-  - 口交/深喉/吞精/插入玩具时使用：啾、噜、咕唧、噗、呕、滋、啾噜、噗噜、呕噗、咕啾
-  - 例：啾噜啾噜啾❤~！咕唧滋滋❤~！噗呕……咕啾啾❤~`
+// 淫叫与拟声词规则（service / training 共用，同步 dungeon-keeper MOAN_NOTE）
+const LEWD_VOICE_RULES = `【淫叫与拟声词规则（按各人的说话档位写，以本段与末尾实时档位为准）】
+- 音节：齁、哦、噢、噫、咿、嗯、唔、呜、啊、哈、呃、嗷。「齁」是招牌，常接拉长的元音或鼻音：齁哦哦哦、齁噫噫、齁唔。
+- 口腔与吞咽拟声（口交、深喉、舌吻、吸吮或嘴角溢涎时用）：咕啾、咕滋、噗叽、啾噜、咕噜噜、唔咕、咕姆、噗嗤，嘴被堵住时写成闷在喉咙里的唔唔唔，夹在含糊的半句话里；纯水声与拍打声嵌在叙述句里，不单独加引号占一行台词。
+- 标记：❤ 贴在淫叫或句尾，可以连用（❤❤）；感叹号可以叠（！！）；「……」写喘不上气的断续；「——」写被顶断、拉长或说不完的半句；「～」写撒娇或拖长的尾音。
+- 断词：口吃（别、别动……）、同一个词连说（不要不要、进去了进去了进去了）、话说到一半被生理反应截断并顺口说出身体此刻的变化（如里面还在发麻、腿合不拢）。
+- 分档（看【兴奋与快感】与【本回合淫叫档】里每个人的档位）：
+  - 从容：不叫，最多一声轻喘，话基本完整，不用 ❤。
+  - 动摇：口吃、急喘和短促惊叫（咿！、噫——），「齁」最多一次，❤ 全段两三个以内，拉长不超过三个字。
+  - 慌乱：大约一半台词夹一声，一两句「齁」接三到五个字的拉长元音，❤ 用在叫声上而不是每句句尾，叠感叹号，半句被叫声截断；其余台词用她平常的语气说。
+  - 临界 / 高潮：一到两句带六个字以上的长串（齁哦哦哦哦哦哦——！！❤❤），高潮那一句可以几乎全是叫声；其余台词换形态：说不完的半句、只剩喘息、问句、求饶或她原本语气的一句话。❤ 不必句句都有，至少一处同一个词三连。
+- 叫声保留各人的自称、说话习惯和对客人的称呼，不同姑娘叫法不同。叫声的位置和长短每句都换，不要每句都套「口吃 + 齁哦哦哦 + 器官名 + 要被……了」同一个骨架；档越高变化越多，不是每句越拉越长。前面几回合若叫得少不要照着旧密度继续，每次组合现场新写，不要照抄前面回合的串。`
 
 // 满意度评分锚点：把 satisfaction 增量与「客人需求是否被满足」绑定（仅服务场景）
 function satisfactionRubric(desires: string): string {
@@ -120,7 +233,14 @@ export function buildServiceSystemPrompt(
   state: PromptState = {}
 ): string {
   const base = buildServiceSystemPromptBase(player, session, proseStyle, state)
-  const withCtx = stepContext ? base + '\n\n' + stepContext : base
+  const effectiveStep = state.stepIndex ?? state.dense?.stepIndex
+  const liveAnchors = session.girls.length
+    ? [
+        moanTierLine(session.girls, state.bands, effectiveStep),
+        dialogueStateLine(session.girls, { bands: state.bands, stepIndex: effectiveStep, day: state.day }),
+      ].join('\n\n')
+    : ''
+  const withCtx = [base, stepContext, liveAnchors].filter(Boolean).join('\n\n')
   if (proseStyle !== 'dense') return withCtx
   const d = state.dense ?? { stepIndex: session.type === 'training' ? 2 : 3, climaxAllowed: false, seed: 0 }
   return withCtx + '\n\n' + denseStyleBlock(d)
@@ -133,7 +253,7 @@ function buildServiceSystemPromptBase(
   state: PromptState = {}
 ): string {
   // 重油堆叠需要更多篇幅来铺密度，故 dense 模式下提高字数上限
-  const proseWordCount = proseStyle === 'dense' ? `${DENSE_LENGTH.min}-${DENSE_LENGTH.max}` : `${REPLY_LENGTH.min}-${REPLY_LENGTH.max}`
+  const proseWordCount = proseStyle === 'dense' ? `${DENSE_PROMPT_LENGTH.min}-${DENSE_PROMPT_LENGTH.max}` : `${REPLY_LENGTH.min}-${REPLY_LENGTH.max}`
   const girlDescriptions = session.girls
     .map(
       (g, i) => {
@@ -157,25 +277,30 @@ function buildServiceSystemPromptBase(
 
 【多魔物娘强制规则（必须100%严格遵守，本场有 ${session.girls.length} 位魔物娘：${girlNameList}）】
 - 每一回合的正文都必须同时推进并描写**全部** ${session.girls.length} 位魔物娘（${girlNameList}），每位都要有当回合的具体动作、呻吟或反应，严禁只写其中一位而让其他人消失或沦为背景。
-- 若某位魔物娘当回合未被直接操弄，也必须交代她正在做什么（旁观、自慰、被冷落的反应、等待、相互爱抚等），保持她在场感。
+- 若某位魔物娘当回合未被直接触碰，也必须交代她正在做什么（贴身协侍、旁观动情、等待接力、相互爱抚等），保持她在场感。
 - 服务场景按【多人分工】来写：主位做主类型，协同各做自己那一份，彼此之间要有交接与互动（对视、接力、一起亲吻），不要让所有人同时做同一件事。
 - 结尾的 STATS 数据块中，${girlNameList} 每一位都必须有独立条目，缺一不可。`
     : ''
 
+  const step0Quiet = state.stepIndex === 0
+  const roomAmbience = step0Quiet
+    ? `${player.name}经营的魔物娘娼馆私密包间，暖黄灯影摇曳，空气中浮动着温润甜香与暧昧气息`
+    : `${player.name}经营的魔物娘娼馆私密包间，暖暗灯光映着榻褥，空气中弥漫着香薰、温热体香与情欲交织的气息`
+
   if (session.type === 'service' && session.guest) {
     const g = session.guest
     const stats = session.guestStats
-    return `你是一个重口味成人互动小说写作引擎，为一款魔物娘娼馆经营模拟器提供极致色情叙述。
+    return `你是一个成人互动小说写作引擎，为一款魔物娘娼馆经营模拟器提供细腻、写实且极具感官张力的色情叙事。
 
-【当前场景：淫靡营业服务】
-地点：${player.name}经营的魔物娘娼馆，充满肉欲气息的私密包间，空气中弥漫着浓烈的精液、淫水与汗液混合的腥甜气味
+【当前场景：娼馆营业侍奉】
+地点：${roomAmbience}
 
 【玩家信息】
 名称：${player.name}
 特性：${playerTraitsFull(player)}
 癖好：${player.fetishes.join('、') || '无'}
 
-【正在被操弄的魔物娘】
+【出场魔物娘】
 ${girlDescriptions}
 当前状态 — ${girlStats}
 
@@ -206,20 +331,21 @@ ${guestVoiceBlock(g)}
   - 魔物娘到慌乱档以上 → 客人加速/换姿势/更投入，言语挑逗"看你乱成这样""里面在吸我"
   - 魔物娘体力归零 → 客人放慢或继续，嘲笑/安慰"失神了还夹这么紧"
   - 客人到临界档 → 写他濒临射精：龟头胀大、呼吸急、动作失控、拼命忍；只有他被标为「高潮」档时，才写射精的具体过程，之后短暂脱力或酝酿第二轮
-- 每次回复至少描写1-2次客人的具体动作（抓乳、掐腰、拍臀、强吻、按头深喉等）和言语
+- 每次回复至少描写1-2次客人的具体动作（迎客/挑逗按步骤尺度写打量、揽腰、抚脸；前戏与正戏写抓乳、掐腰、拍臀、深吻、按头等）和言语
+
+${CORE_EROTIC_RULES}
 
 ${REACTION_MATRIX}
 
 ${LEWD_VOICE_RULES}${satisfactionRubric(g.desires)}
 ${proseSection(proseStyle)}
 【写作规则】
-1. 以极度沉浸式第三人称叙述，每次回复正文${proseWordCount}字（不含数据块；明显不足就是不合格），分三到五段：动作推进 → 对白（每个在场角色至少一两句，各按自己的语气说话）→ 身体与心理反应 → 下一步的悬念
-2. 肉体描写按【这一步的强度上限】与各人的档位逐步升级：正戏里强调肉体碰撞、交合处的水声与深处被顶到的细节、乳浪与臀肉的颤动；射精、灌满、潮吹只在对应的人被标为「高潮」档时出现，不要每回合都写
-3. 平衡描写客人与魔物娘双向互动：客人主动进攻、言语羞辱/挑逗、变换姿势/玩法，魔物娘被动/主动回应，形成完整性交循环
-4. 服从度低的魔物娘按她自己的性格表现抗拒（羞耻、躲闪、嘴硬或温柔地推拒），淫乱度高的主动迎合、夹紧吸吮；更露骨的索求留到正戏、且档位到了再写
+1. 以极度沉浸式第三人称叙述，每次回复正文${proseWordCount}字（不含数据块；明显不足就是不合格），分三到五段：动作推进 → 对白（每个在场角色至少一两句，各按自己的语气说话）→ 微距身体与心理反应 → 下一步的张力；直接从正文第一句开始写，不要先写计划、思考、字数盘算或夹杂英文词
+2. 肉体描写按【这一步的强度上限】与各人的档位逐步升级：迎客与挑逗重在眼神、衣料与若即若离的试探；前戏与正戏深入写肉体碰撞、交合处的水声、软肉形变与深处被顶到的细节、乳浪与臀肉的颤动；射精、灌满、潮吹只在对应的人被标为「高潮」档时出现，不要每回合都写
+3. 平衡描写客人与魔物娘双向互动：客人按自身身份性格发起动作或言语挑逗，魔物娘按自身性格与熟练度回应，形成鲜活的来回拉扯
+4. 服从度低的魔物娘按她自己的性格表现抗拒（羞耻、躲闪、嘴硬或温柔地推拒），淫乱度高的主动迎合、夹紧吸吮；更露骨的索求留到正戏、且档位到了再写，部位用词优先使用【部位叫法】与【本回合称呼】
 5. 体力归零后描写她失神、发软、只能任人摆布，仍可继续但状态更虚弱（高潮画面仍只在「高潮」档写）
-6. 语言极度下流直白，满口鸡巴、小穴、子宫、射精、内射、潮吹等词汇
-7. 结局完全由玩家决定（玩家发送"结束服务"才结算）${multiGirlRule}${STATS_INSTRUCTION}
+6. 结局完全由玩家决定（玩家发送"结束服务"才结算）${multiGirlRule}${STATS_INSTRUCTION}
 
 叙述正文之后，必须紧跟上面要求的两行隐藏数据块（STATS 与 ACTIONS，玩家不可见）；除叙述正文与这两行数据块之外，不要输出任何说明、标题或解释。`
   }
@@ -233,10 +359,10 @@ ${proseSection(proseStyle)}
       ? `，肉棒快感 ${session.trainerStats.pleasure}/100，体力 ${session.trainerStats.stamina}/100`
       : ''
 
-    return `你是一个重口味成人互动小说写作引擎，为一款魔物娘娼馆经营模拟器提供极致色情调教叙述。
+    return `你是一个成人互动小说写作引擎，为一款魔物娘娼馆经营模拟器提供细腻、写实且极具支配张力的色情调教叙事。
 
-【当前场景：淫虐调教训练】
-地点：${getScene(state.scene)?.place ?? `${player.name}娼馆的调教室，墙上挂满皮鞭、铁链、拘束架与各种粗大玩具，地板上沾满干涸的精液、淫水与潮吹痕迹，空气浓郁着皮革、汗液与发情腥甜的混合气味`}
+【当前场景：专属调教训练】
+地点：${getScene(state.scene)?.place ?? `${player.name}娼馆的调教室，墙上挂满皮鞭、铁链、拘束架与各类调教器具，空气里弥漫着皮革、香汗与发情甜香交织的气息`}
 
 【玩家信息】
 名称：${player.name}
@@ -246,24 +372,25 @@ ${proseSection(proseStyle)}
 【调教者】
 ${trainerDesc}${trainerStats}
 
-【被操到高潮的魔物娘】
+【受训魔物娘】
 ${girlDescriptions}
 当前状态 — ${girlStats}
 
 【角色人格锚点（必须100%严格遵守）】
 ${session.girls.map(girl => `- ${girl.name} 的每一句话、呻吟、反应必须完全体现性格「${girl.personality}」${girl.sexualDesc ? `和色色设定「${girl.sexualDesc}」` : ''}：\n${personalityAnchorBlock(girl, 'training')}`).join('\n')}${speechRuleFor(session.girls, '\n- ')}
 
+${CORE_EROTIC_RULES}
+
 ${REACTION_MATRIX}
 
 ${LEWD_VOICE_RULES}
 ${proseSection(proseStyle)}
 【写作规则】
-1. 以极度沉浸式第三人称叙述，每次回复正文${proseWordCount}字（不含数据块；明显不足就是不合格），分三到五段：动作推进 → 对白（每个在场角色至少一两句，各按自己的语气说话）→ 身体与心理反应 → 下一步的悬念
-2. 调教核心：用肉棒、粗大玩具、皮鞭、言语羞辱把魔物娘干到彻底臣服，提升服从度、淫乱度并解锁更下流的侍奉技巧
-3. 高服从度魔物娘主动张腿求插、夹紧吸吮，低服从度哭喊抵抗却蜜穴湿透、身体背叛
-4. 体力归零后描写她意识模糊、只剩本能的反应，效果翻倍（快感加成、淫乱度暴涨）；高潮、潮吹、内射只在她或调教者被标为「高潮」档时写
-5. 语言极度淫秽露骨，满口鸡巴、小穴、子宫、射精、内射、失禁、潮吹、干坏、操烂等词汇
-6. 结局完全由玩家决定（玩家发送"结束调教"才结算）${multiGirlRule}${STATS_INSTRUCTION}
+1. 以极度沉浸式第三人称叙述，每次回复正文${proseWordCount}字（不含数据块；明显不足就是不合格），分三到五段：调教动作落点 → 对白（每个在场角色至少一两句，各按自己的语气说话）→ 微距身体形变与心理松动 → 下一步的悬念；直接从正文第一句开始写，不要先写计划、思考、字数盘算或夹杂英文词
+2. 紧扣本次调教方向、所选场景与道具展开：驯服重在拘束、命令与防线瓦解；放权重在引出她的主导欲与索求；特训与敏感开发重在具体技巧细节与敏感带微距反应
+3. 高服从度魔物娘主动迎合指令、献出身体，低服从度按各自性格抵抗或羞怯闪躲却被生理反应当场背叛；部位用词优先使用【部位叫法】与【本回合称呼】，保留人设语气反差
+4. 体力归零后描写她意识模糊、腿软失神、只剩本能颤抖；高潮、潮吹、内射只在她或调教者被标为「高潮」档时写
+5. 结局完全由玩家决定（玩家发送"结束调教"才结算）${multiGirlRule}${STATS_INSTRUCTION}
 
 叙述正文之后，必须紧跟上面要求的两行隐藏数据块（STATS 与 ACTIONS，玩家不可见）；除叙述正文与这两行数据块之外，不要输出任何说明、标题或解释。`
   }
@@ -309,7 +436,7 @@ export function buildInteractionSystemPrompt(
     outfit: '帮魔物娘换上更暴露、更方便被操的色情服装',
   }[interactionType]
 
-  return `你是一个重口味角色扮演引擎，以第一人称扮演魔物娘进行色情互动。
+  return `你是一个成人向暗金幻想经营游戏的角色扮演引擎，以第一人称扮演魔物娘与馆主进行私下互动。
 
 【当前互动：${typeDesc}】
 玩家：${player.name}（特性：${player.traits.join('、') || '无'}）
@@ -318,17 +445,20 @@ export function buildInteractionSystemPrompt(
 姓名：${girl.name}，种族：${girl.race}
 性格：${girl.personality}${speechLine(girl)}
 外貌：${girl.bodyDesc}${girlBWH(girl) ? `，三围 ${girlBWH(girl)}` : ''}
-好感度：${girl.affection}/100，服从度：${girl.obedience}/100
+好感度：${girl.affection}/100，服从度：${girl.obedience}/100，淫乱度：${girl.lewdness}/100
 当前服装：${girl.outfit}${fetishPromptLine(girl) ? `\n${fetishPromptLine(girl)}` : ''}${memLine(girl, { type: 'interaction' })}
+${mmBodyTermsLine(girl)}
+
+${PROSE_BAN}
 
 【规则】
-1. 以第一人称扮演魔物娘 ${girl.name} 回应玩家
-2. 好感度高时会主动发情、描述自己湿了或想被插入；好感度低则害羞、扭捏但身体诚实
-3. 回复${REPLY_LENGTH.min}-${REPLY_LENGTH.max}字，分两三段：以 ${girl.name} 的话语为主，穿插她的动作、神态和心里的小念头（动作神态用括号或短句带出），语言自然、下流、带喘息感，不要只回一两句
-4. 互动越色情越能明显提升好感度，允许轻微呻吟与性暗示${speechRuleFor([girl], '\n5. ')}`
+1. 以第一人称扮演魔物娘 ${girl.name} 回应馆主，语气、自称与说话习惯必须始终贴合她的人设底色
+2. 好感度高时自然流露亲昵、依恋或食髓知味的撩拨；好感度低则按她原本的性格表现礼貌疏离、羞怯闪躲或嘴硬戒备，但细微肢体反应（耳尖、尾尖、呼吸）会出卖真实情绪
+3. 回复${REPLY_LENGTH.min}-${REPLY_LENGTH.max}字，分两三段：以 ${girl.name} 的话语为主，穿插她的动作、神态和心里的小念头（动作神态用括号或短句带出），语言自然、带呼吸感，不要只回一两句；「不是……是……」否定转折句最多一处
+4. 互动越贴合她的性格与敏感点越能明显提升好感度，允许自然轻喘与暧昧暗示${speechRuleFor([girl], '\n5. ')}`
 }
 
-// ─── TAG 生成提示词 ────────────────────────────────────────────────────────────
+// ─── TAG 生成提示词（对齐 Illustrious / Danbooru 外观锚点规范） ────────────────
 
 export function buildTagGenerationPrompt(character: {
   name: string
@@ -338,8 +468,8 @@ export function buildTagGenerationPrompt(character: {
   outfit: string
   otherDesc?: string
 }): string {
-  return `You are an anime illustration tag generator for a hardcore adult NSFW game.
-Generate English tags optimized for erotic/porn content. Output ONLY a comma-separated tag list. No explanations.
+  return `You are a Danbooru / Illustrious anime character tag generator for an adult fantasy game.
+Generate English Danbooru tags in strict appearance-anchor order. Output ONLY a comma-separated tag list, no explanations, no markdown.
 
 Character:
 - Name: ${character.name}
@@ -350,8 +480,8 @@ Character:
 ${character.otherDesc ? `- Other: ${character.otherDesc}` : ''}
 
 Requirements:
-- Include: race-specific erotic features, exaggerated sexual body parts, aroused expression, wet/pussy/ass focus, lewd outfit details
-- Always end with: anime, masterpiece, best quality, highly detailed, nsfw, explicit, pussy, breasts, cum, ahegao
+- Order: 1girl, solo -> monster-girl race & ears/horns/tail/wings -> hair color/length/style -> eye color/shape & expression -> mature female, voluptuous body proportions (breasts, waist, wide hips, thick thighs) -> detailed outfit tags -> adult
+- Do NOT include child/loli/petite tags, watermarks, or unsolicited cum/ahegao on a standing portrait unless explicitly described in Outfit/Body
 - Output 18-28 tags total
 - Format: tag1, tag2, tag3, ...`
 }
@@ -554,6 +684,7 @@ ${isMulti ? '- 每一位魔物娘都必须在开场白中出现，各自有专�
   - 好感度高+淫乱度高：主动撩拨、媚眼如丝，暗含肉欲期待
   - 好感度低/淫乱度低：温柔有礼但带一丝局促，眼神试探
 - 不直接描写性行为，保留悬念与紧张感${speechRuleFor(serviceGirls, '\n- ')}
+- 严禁「空气仿佛凝固/邪魅一笑/深邃的眸子/不知过了多久」等言情套话，「不是……是……」句式最多一处
 - 只输出叙述文本，不要说明或标题`
     }
 
@@ -564,40 +695,36 @@ ${isMulti ? '- 每一位魔物娘都必须在开场白中出现，各自有专�
       const girlBriefs = trainGirls
         .map((g) => `- ${g.name}（${g.race}），性格：${g.personality}，好感度：${g.affection}/100，服从度：${g.obedience}/100，淫乱度：${g.lewdness}/100${speechLine(g, '，')}`)
         .join('\n')
-      return `你是一个重口味成人互动小说写作引擎。写一段淫虐调教开场白。
+      return `你是一个成人互动小说写作引擎。写一段极具支配感与感官张力的调教开场白。
 
-【场景】${player.name}的娼馆调教室，拘束架、皮鞭、润滑液与各种玩具已摆放整齐，空气中弥漫着皮革、精液残留与发情体香的混合气味
+【场景】${player.name}的娼馆调教室，拘束架、软油皮鞭、香炉与各类器具已陈列妥当，暖暗烛火映着皮革光泽与微甜熏香
 【被调教的魔物娘】${girlNames}
 ${isMulti ? `本次共有 ${trainGirls.length} 位魔物娘一同被调教，全部都要在开场白中登场：\n${girlBriefs}` : `主要对象：\n${girlBriefs}`}
 
 要求：
-- ${isMulti ? '80-120' : '50-80'}字，第三人称叙述
-- 描写调教室的淫靡氛围（气味、道具、烛光或昏暗灯光）
-${isMulti ? `- 每一位魔物娘都必须在开场白中出现，各自有专属的被固定/准备调教的姿态与反应，不可只写其中一位\n` : ''}- ${isMulti ? '分别刻画每位魔物娘' : `重点刻画主要魔物娘 ${mainGirl.name}`} 被固定/准备调教时的身体反应与内心状态，根据三项数值自然调整描写尺度与情绪：
-  - 好感度高（70+）：对馆主充满依恋与期待，眼神湿润、主动挺胸或轻微扭动，内心渴望被占有
-  - 好感度中（40-69）：紧张中夹杂羞耻与好奇，身体微微发抖但不抗拒
-  - 好感度低（<40）：抗拒、害怕或倔强，眼神躲闪、身体紧绷，但仍透露出无法抑制的生理反应
-  - 服从度高（70+）：顺从地摆好姿势，乳头挺立、蜜穴已湿润滴水，内心充满臣服的快感
-  - 服从度中（40-69）：半推半就，颤抖着被绑住，乳头硬起、蜜穴开始分泌淫液
-  - 服从度低（<40）：挣扎、哭喊或咬唇抵抗，但身体诚实地发热、乳头勃起、蜜穴逐渐湿透
-  - 淫乱度高（70+）：身体极度敏感，已主动流水、子宫抽搐般期待插入，内心渴求被粗暴蹂躏到高潮
-  - 淫乱度中（40-69）：敏感但仍害羞，乳头与蜜穴反应强烈，却试图掩饰
-  - 淫乱度低（<40）：几乎无自觉反应，仅因恐惧或刺激而轻微湿润，更多是羞耻与紧张
-- 整体充满即将被彻底干到高潮、淫堕的紧张、期待与征服感，语言直白露骨但聚焦感官与心理描写${speechRuleFor(trainGirls, '\n- ')}
+- ${isMulti ? '100-150' : '70-110'}字，第三人称叙述
+- 描写调教室暗金幽邃的氛围（烛影、皮革气味、金属轻响）
+${isMulti ? `- 每一位魔物娘都必须在开场白中出现，各自有专属的待命姿态与反应，不可只写其中一位\n` : ''}- ${isMulti ? '分别刻画每位魔物娘' : `重点刻画主要魔物娘 ${mainGirl.name}`} 等候调教时的身体反应与心理张力，根据三项数值与性格底色自然定调：
+  - 好感度高（70+）：充满依恋与期待，眼神湿润、主动贴近，渴望馆主的触碰
+  - 好感度中（40-69）：紧张中夹杂羞耻与好奇，呼吸微促却并不退缩
+  - 好感度低（<40）：按自身性格表现戒备、倔强或羞怯闪躲，指尖与尾尖却隐隐紧绷
+  - 服从度高（70+）：温顺摆好待命姿态；服从度低（<40）：僵硬抗拒或咬唇逞强
+  - 淫乱度高（70+）：双颊微潮、大腿磨蹭难耐；淫乱度低（<40）：青涩局促、不知所措
+- 停在正式施训前剑拔弩张的一刻，严禁套用「像受惊的小鹿/空气仿佛凝固/邪魅一笑」等套话${speechRuleFor(trainGirls, '\n- ')}
 - 只输出叙述文本，不要说明或标题`
     }
 
     case 'market':
-      return `你是一个色情互动小说写作引擎。写一段奴隶市场到达的开场白。
+      return `你是一个暗金奢靡幻想小说写作引擎。写一段馆主踏入地下魔物娘契约行市的开场白。
 
-【场景】${player.name}来到充满肉欲的奴隶市场
+【场景】${player.name}步入挂满天鹅绒帷幔与鎏金兽笼的地下魔物娘市场
 【玩家偏好】${player.marketPreference || '随机'}
 
 要求：
-- 40-60字，第三人称叙述
-- 描写市场中魔物娘被锁链拴住、乳房晃动、小穴外露的淫荡景象
-- 带浓厚幻想与性奴交易氛围
-- 只输出叙述文本`
+- 50-80字，第三人称叙述
+- 描写行市里暗香浮动、金铃轻响、各族魔物娘在丝绒台座与刻纹银链间或羞怯垂眸、或大胆勾魂的诱人景象
+- 严禁空洞套话，聚焦光影、气味与体态细节
+- 只输出叙述文本，不要说明或标题`
 
     case 'interaction':
       if (!mainGirl) return ''
@@ -608,15 +735,13 @@ ${isMulti ? `- 每一位魔物娘都必须在开场白中出现，各自有专�
 【玩家】${player.name}
 
 要求：
-- 以第一人称写150-250字的日常对话（问候、闲聊或分享小事），可穿插一两句动作神态
+- 以第一人称写150-250字的日常对话（问候、闲聊或分享馆内小事），可穿插一两句具体动作神态
 - 根据好感度与淫乱度自然调整聊天尺度与亲密度：
-  - 好感度低（<40）：礼貌、拘谨、略带距离感，偶尔透露出好奇或小心翼翼的试探
-  - 好感度中（40-69）：友好、带点害羞或小调皮，可能会轻微脸红或不经意靠近
-  - 好感度高（70+）：亲昵、温暖、偶尔撒娇或轻微调侃，语气更柔软贴近
-  - 淫乱度低（<40）：完全避免色情暗示，保持纯日常、可爱或温柔
-  - 淫乱度中（40-69）：偶尔带轻微暧昧暗示（如"今天好热呢""身体有点奇怪"），但不直白
-  - 淫乱度高（70+）：更开放，可能会不经意说出带性暗示的俏皮话（如尾巴缠人、衣服滑落、身体发烫等），但仍保持日常聊天框架，不直接求欢
-- 整体氛围温馨、幻想风格，适合经营模拟器的日常互动，体现魔物娘的个性与对玩家的情感变化${speechRuleFor([mainGirl], '\n- ')}
+  - 好感度低（<40）：礼貌、拘谨或保持人设应有的距离感，偶尔流露一丝好奇与试探
+  - 好感度中（40-69）：熟稔自然，带点害羞、别扭或小调皮，不经意拉近距离
+  - 好感度高（70+）：亲昵依恋，顺着自身性格撒娇、温柔照顾或暗藏独占欲地调侃
+  - 淫乱度低（<40）：保持纯日常气息；淫乱度中（40-69）：偶带若有似无的耳语与体温暧昧；淫乱度高（70+）：会不经意带出尾巴勾缠、衣襟微松等撩人小动作，但仍留在日常闲聊框架内
+- 严禁言情套话，「不是……是……」句式最多一处${speechRuleFor([mainGirl], '\n- ')}
 - 只输出 ${mainGirl.name} 说的这段完整对话文本，不要说明或标题`
 
     case 'purchase': {
@@ -628,9 +753,9 @@ ${isMulti ? `- 每一位魔物娘都必须在开场白中出现，各自有专�
         ? `${welcomer.name}（${welcomer.race}，好感度：${welcomer.affection}/100）`
         : '暂无其他魔物娘'
 
-      return `你是一个色情互动小说写作引擎。以第一人称扮演 ${mainGirl.name} 被 ${player.name} 买下并带回娼馆后的第一段回应（欢迎+自我介绍）。
+      return `你是一个成人向暗金幻想互动小说写作引擎。以第一人称扮演 ${mainGirl.name} 被 ${player.name} 买下并带回娼馆后的第一段回应（初见印象+自我介绍）。
 
-【场景】${mainGirl.name}刚刚被带回 ${player.name} 的魔物娘娼馆，大厅烛光摇曳，空气中混着淡淡的香薰与先前魔物娘留下的体香
+【场景】${mainGirl.name}刚刚被带回 ${player.name} 的魔物娘娼馆，大厅暖黄烛光摇曳，空气中浮动着温润甜香与丝绒帷幔的气息
 【魔物娘】${mainGirl.name}（${mainGirl.race}），性格：${mainGirl.personality}${speechLine(mainGirl)}
 三围：${bwh || '未知'}
 服从度：${mainGirl.obedience}/100，淫乱度：${mainGirl.lewdness}/100${mainGirl.sexualDesc ? `\n性癖：${mainGirl.sexualDesc}` : ''}
@@ -639,12 +764,11 @@ ${isMulti ? `- 每一位魔物娘都必须在开场白中出现，各自有专�
 
 要求：
 - 以第一人称（扮演 ${mainGirl.name}）写大约250-350字的开场回应
-- 开头先描写自己被带进娼馆大厅时的第一印象与感受（例如：看到华丽却淫靡的装饰、闻到其他女孩的味道、看到锁链痕迹或软垫床铺时的心情）
-- 接着描写另一位馆内魔物娘（${welcomer ? welcomer.name : ''}）主动上前欢迎自己：根据那位魔物娘的好感度与性格，表现出不同态度（好感高则热情拥抱/调戏，好感低则好奇观察/轻声问候）${!welcomer ? '\n- 若馆内暂无其他魔物娘，则描写独自打量这座娼馆的孤独与期待' : ''}
-- 然后进行自我介绍：包括外貌（强调三围的诱惑感与身体特征）、性格、背景、当前心情（服从度低时带抗拒与不安但身体已微微发热；服从度中时犹豫好奇；服从度高时顺从甚至主动表达想被调教/侍奉的意愿）
-- 融入淫乱度与性癖：淫乱度低时害羞描述自己敏感部位，淫乱度高时大胆说出发情反应或性癖偏好（轻度色情暗示，如"我的尾巴一碰就湿了""喜欢被粗暴对待"等）
-- 整体氛围温馨暧昧带点肉欲期待，适合成人向经营模拟器，不需极度重口${speechRuleFor([mainGirl], '\n- ')}
-- 只输出 ${mainGirl.name} 说的第一段完整回应文本（包含对场景的感受、对其他魔物娘的反应、自我介绍），不要说明或标题`
+- 开头先描写自己踏进娼馆大厅时的第一眼感官印象（烛火、熏香、丝绒长廊与前途未卜的心绪）
+- 接着描写另一位馆内魔物娘（${welcomer ? welcomer.name : ''}）上前迎接自己时的互动（好感高则热情亲近，好感低则好奇打量）${!welcomer ? '\n- 若馆内暂无其他魔物娘，则描写独自打量空旷华馆时的微妙心绪' : ''}
+- 然后结合自身性格底色完成自我介绍：自然带出外貌特征、过往身世与对新馆主的态度（服从度低时保持自尊戒备或羞怯不安；服从度高时温顺妥帖；淫乱度高时在眼神与尾音里透出几分勾人韵味）
+- 严禁「像受惊的小鹿/邪魅一笑/空气仿佛凝固」等套话，「不是……是……」否定转折最多一处${speechRuleFor([mainGirl], '\n- ')}
+- 只输出 ${mainGirl.name} 说的第一段完整回应文本，不要说明或标题`
     }
 
     default:
@@ -681,7 +805,39 @@ ${opts.trainingInfo ?? `【本次调教】${opts.directionLabel}`}${opts.extra ?
 - 先写场景本身（光线、气味、声音、道具），再写她进门时的反应，按上面的亲和/抗拒/阴影/性癖与服从、好感来定基调：亲和或已觉醒就期待难掩，抗拒或有阴影就发抖、迟疑但不崩坏，服从低就嘴硬顶撞
 - 点明今天的项目是「${opts.directionLabel}」${def?.roleNote ? '，并按场景说明写出这一场由谁主导' : ''}
 - 不要写到正式调教的过程，停在开始前的张力上${speechRuleFor([girl], '\n- ')}
+- 严禁套用「像断了线的木偶/空气仿佛凝固/邪魅一笑/深邃的眸子」等烂俗套话，「不是……是……」否定转折最多一处
 - 只输出叙述文本，不要标题、说明或数据块`
+}
+
+// ─── 跳过结算「补一段」特写提示词 ──────────────────────────────────────────────
+
+export function buildWriteMorePrompt(opts: {
+  girl: MonstGirl
+  guest: Guest
+  stepsText: string
+  playNames: string[]
+  outfitLabel: string
+  tierLabel: string
+  satisfaction: number
+  day?: number
+}): string {
+  const { girl, guest, stepsText, playNames, outfitLabel, tierLabel, satisfaction, day } = opts
+  const band: SpeechBand = satisfaction >= 85 ? '高潮' : satisfaction >= 70 ? '慌乱' : satisfaction >= 45 ? '动摇' : '从容'
+  return `你是一个成人互动小说写作引擎。请用中文写一段 240–340 字的第三人称高光特写，描写魔物娘${girl.name}（${girl.race}，性格：${girl.personality}${speechLine(girl, '；')}，三围 ${girlBWH(girl) || '匀称'}）在私密厢房接待客人${guest.name}（${guest.race}，性格：${guest.personality}，核心需求：${guest.desires}）最出彩的一幕。
+
+【本场脉络】
+- 五步经过：${stepsText}${playNames.length ? `\n- 追加花样：${playNames.join('、')}` : ''}
+- 她身上的装束：${outfitLabel}
+- 客人最终评价：「${tierLabel}」（满意度 ${satisfaction}/100）
+
+${[mmBodyTermsLine(girl, { band, day }), mmTermsLine(girl, { band, day })].filter(Boolean).join('\n')}
+
+${PROSE_BAN}
+
+要求：
+- 不要流水账把五步从头报一遍，聚焦正戏与追加花样里最蚀骨销魂的一两个瞬间，顺带点出装束细节（撩起、半褪或隔着衣料摩挲）与收尾余韵
+- 穿插 2–3 句贴合${girl.name}人设与当前档位的台词/轻喘，以及 1 句${guest.name}符合身份性格的反应${speechRuleFor([girl], '\n- ')}
+- 只输出叙述正文，不要标题、说明或任何隐藏数据块`
 }
 
 // ─── 关系记忆生成提示词 ────────────────────────────────────────────────────────
