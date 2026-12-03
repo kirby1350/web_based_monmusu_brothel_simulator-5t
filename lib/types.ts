@@ -13,6 +13,9 @@ export type ImageProvider = 'pixai' | 'tensorart'
 
 export type TensorArtModel = 'wai_nsfw_v16' | 'jankuv6'
 
+// 台词语音合成后端：sovits = 本地 GPT-SoVITS 2000h 同人音声 ASMR（推荐，免费顶配）；edge = 免配置在线女声；browser = 纯浏览器本地 SpeechSynthesis；custom = 自定义云端 TTS（Fish Audio / 硅基流动 / OpenAI）
+export type TtsMode = 'sovits' | 'edge' | 'browser' | 'custom'
+
 // 叙事文风：standard 仅常驻去油约束；dense 在去油黑名单前提下把感官堆叠推到极致
 export type ProseStyle = 'standard' | 'dense'
 
@@ -42,6 +45,16 @@ export interface AppSettings {
   grokApiKey: string
   pixaiApiKey: string
   tensorartApiKey: string
+  // ─── 语音与程序化音效（可选，旧本地配置自动回填默认值） ───
+  soundMuted?: boolean
+  sfxVolume?: number
+  ttsAutoRead?: boolean
+  ttsMode?: TtsMode
+  ttsModeVersion?: number
+  ttsEndpoint?: string
+  ttsApiKey?: string
+  ttsVoice?: string
+  sovitsVoicesDir?: string
 }
 
 export const IMAGE_MODELS: Record<ImageModel, { label: string; modelId: string }> = {
@@ -141,6 +154,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   grokApiKey: '',
   pixaiApiKey: '',
   tensorartApiKey: '',
+  soundMuted: false,
+  sfxVolume: 0.45,
+  ttsAutoRead: false,
+  ttsMode: 'sovits',
+  ttsModeVersion: 2,
+  ttsEndpoint: 'http://127.0.0.1:9880/tts',
+  ttsApiKey: '',
+  ttsVoice: '',
+  sovitsVoicesDir: 'F:\\GPT-SoVITS\\voices',
 }
 
 // ─── 经营规则类型（TODO.md） ──────────────────────────────────────────────────

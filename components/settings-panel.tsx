@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Key, Bot, Palette, ChevronDown, ChevronUp, Check, RefreshCw, Loader2 } from 'lucide-react'
+import { Key, Bot, Palette, Volume2, ChevronDown, ChevronUp, Check, RefreshCw, Loader2 } from 'lucide-react'
 import {
   AppSettings,
   CHAT_MODELS,
@@ -14,10 +14,13 @@ import {
   TensorArtModel,
   ImageProvider,
   ProseStyle,
+  TtsMode,
   DzmmModel,
 } from '@/lib/types'
 import { saveSettings, getGameSave, saveGameSave } from '@/lib/storage'
 import { exportSaveJson, importSaveJson, SAVE_VERSION } from '@/lib/migrate-save'
+import { playCoinChime } from '@/lib/sound-fx'
+import { speakDialogueLine, stopActiveSpeech } from '@/lib/tts-voice'
 import { cn } from '@/lib/utils'
 
 type ChatModelInfo = (typeof CHAT_MODELS)[number]
@@ -102,10 +105,39 @@ function ApiKeyInput({
 export function SettingsPanel({ settings, onSettingsChange }: SettingsPanelProps) {
   const [local, setLocal] = useState<AppSettings>({ ...settings })
   const [saved, setSaved] = useState(false)
-  const [activeTab, setActiveTab] = useState<'chat' | 'image'>('chat')
+  const [activeTab, setActiveTab] = useState<'chat' | 'audio' | 'image'>('chat')
   const [dzmmModels, setDzmmModels] = useState<DzmmModel[]>([])
   const [modelsLoading, setModelsLoading] = useState(false)
   const [modelsError, setModelsError] = useState('')
+  const [sovitsStatus, setSovitsStatus] = useState<{ online: boolean; packs: string[]; hasEnvGrokKey?: boolean } | null>(null)
+
+  useEffect(() => {
+    setLocal({ ...settings })
+  }, [settings])
+
+  const checkSovits = useCallback(async (endpoint?: string, voicesDir?: string) => {
+    try {
+      const qs = new URLSearchParams()
+      if (endpoint?.trim()) qs.set('endpoint', endpoint.trim())
+      if (voicesDir?.trim()) qs.set('voicesDir', voicesDir.trim())
+      const res = await fetch(`/api/tts?${qs.toString()}`)
+      if (!res.ok) return
+      const data = await res.json()
+      setSovitsStatus({
+        online: Boolean(data?.online),
+        packs: Array.isArray(data?.packs) ? data.packs : [],
+        hasEnvGrokKey: Boolean(data?.hasEnvGrokKey),
+      })
+    } catch {
+      setSovitsStatus({ online: false, packs: [] })
+    }
+  }, [])
+
+  useEffect(() => {
+    if (activeTab === 'audio' && (local.ttsMode ?? 'sovits') === 'sovits') {
+      void checkSovits(local.ttsEndpoint, local.sovitsVoicesDir)
+    }
+  }, [activeTab, local.ttsMode, local.ttsEndpoint, local.sovitsVoicesDir, checkSovits])
 
   const update = (patch: Partial<AppSettings>) => {
     setLocal((prev) => ({ ...prev, ...patch }))
@@ -163,19 +195,20 @@ export function SettingsPanel({ settings, onSettingsChange }: SettingsPanelProps
       <div className="flex border-b border-border mb-6">
         {[
           { key: 'chat', label: '文字模型', icon: Bot },
+          { key: 'audio', label: '语音与音效', icon: Volume2 },
           { key: 'image', label: '图片模型', icon: Palette },
         ].map(({ key, label, icon: Icon }) => (
           <button
             key={key}
-            onClick={() => setActiveTab(key as 'chat' | 'image')}
+            onClick={() => setActiveTab(key as 'chat' | 'audio' | 'image')}
             className={cn(
-              'flex items-center gap-2 px-4 py-3 text-sm border-b-2 transition-colors -mb-px',
+              'flex items-center gap-1.5 px-3 py-3 text-xs sm:text-sm border-b-2 transition-colors -mb-px',
               activeTab === key
                 ? 'border-primary text-foreground font-medium'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
             )}
           >
-            <Icon className="w-4 h-4" />
+            <Icon className="w-4 h-4 shrink-0" />
             {label}
           </button>
         ))}
@@ -323,6 +356,179 @@ export function SettingsPanel({ settings, onSettingsChange }: SettingsPanelProps
                 </span>
               </label>
             </section>
+          </>
+        ) : activeTab === 'audio' ? (
+          <>
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary px-3 py-2.5 text-xs cursor-pointer">
+              <span>
+                <span className="font-semibold">全局静音</span>
+                <span className="block text-muted-foreground/70 mt-0.5">一键关闭全部交互触发音效与自动台词朗读</span>
+              </span>
+              <input
+                type="checkbox"
+                aria-label="全局静音"
+                checked={local.soundMuted === true}
+                onChange={(e) => {
+                  if (e.target.checked) stopActiveSpeech()
+                  update({ soundMuted: e.target.checked })
+                }}
+                className="h-4 w-4 accent-primary"
+              />
+            </label>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <label className="text-muted-foreground">交互与触发音效音量（{Math.round((local.sfxVolume ?? 0.45) * 100)}%）</label>
+                <button
+                  type="button"
+                  onClick={() => playCoinChime({ soundMuted: false, sfxVolume: local.sfxVolume ?? 0.45 })}
+                  className="text-[11px] text-primary hover:underline"
+                >
+                  试听音效
+                </button>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={local.sfxVolume ?? 0.45}
+                onChange={(e) => update({ sfxVolume: Number(e.target.value) })}
+                className="w-full accent-primary"
+              />
+              <p className="text-[11px] text-muted-foreground/65 mt-1">采用浏览器原生 Web Audio 实时合成（道具扣合、魅惑心跳、绝顶共鸣、金币入账），零外部音频体积。</p>
+            </div>
+
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary px-3 py-2.5 text-xs cursor-pointer">
+              <span>
+                <span className="font-semibold">新回合自动朗读首句台词</span>
+                <span className="block text-muted-foreground/70 mt-0.5">魔物娘回复完成后自动播报第一句台词（每句台词旁亦可随时手动点击 🔊）</span>
+              </span>
+              <input
+                type="checkbox"
+                aria-label="自动朗读首句台词"
+                checked={local.ttsAutoRead === true}
+                onChange={(e) => update({ ttsAutoRead: e.target.checked })}
+                className="h-4 w-4 accent-pink-400"
+              />
+            </label>
+
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-xs text-muted-foreground">台词语音合成模式（TTS）</label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void speakDialogueLine('「欢迎光临……今晚就让姐姐好好招待您吧。」', { characterName: '爱宕', band: '从容', settings: local })}
+                    className="text-[10px] text-amber-200 hover:underline"
+                  >
+                    试听·矜持
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void speakDialogueLine('「呜……呼吸好奇怪……请不要再盯着那里看了……」', { characterName: '爱宕', band: '慌乱', settings: local })}
+                    className="text-[10px] text-pink-300 hover:underline"
+                  >
+                    试听·喘息
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void speakDialogueLine('「咿啊啊……不行了……里面要被顶坏掉了……！」', { characterName: '爱宕', band: '高潮', settings: local })}
+                    className="text-[10px] text-fuchsia-300 hover:underline"
+                  >
+                    试听·绝顶
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                {([
+                  { key: 'sovits', label: '本地 GPT-SoVITS · 2000h 同人音声 ASMR（中文字幕 → 日语配音）', hint: '调用本机显卡运行 2000h DLsite 音声模型 + 日服声优三档参考音；自动由 Grok 4.3 转角色口癖日语后朗读（无 Key 自动极速日译兜底）' },
+                  { key: 'edge', label: '免配置在线女声', hint: '无需本地服务或 Key，离线自动降级浏览器本地女声' },
+                  { key: 'browser', label: '纯浏览器本地女声', hint: '完全离线，调用系统内置中文女声' },
+                  { key: 'custom', label: '自定义外部云端 TTS（Fish Audio / 硅基流动 CosyVoice2 / OpenAI）', hint: '支持 Fish Audio S2、硅基流动 CosyVoice2（自动注入喘息标签与人设声线）或任意 OpenAI 兼容接口' },
+                ] as { key: TtsMode; label: string; hint: string }[]).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => update({ ttsMode: item.key })}
+                    className={cn(
+                      'w-full text-left px-3 py-2 rounded-lg border text-xs transition-all',
+                      (local.ttsMode ?? 'sovits') === item.key
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border bg-secondary text-muted-foreground hover:border-primary/40',
+                    )}
+                  >
+                    <div className="flex items-center justify-between font-semibold">
+                      <span>{item.label}</span>
+                      {(local.ttsMode ?? 'sovits') === item.key && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground/75 mt-0.5 font-normal">{item.hint}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {(local.ttsMode ?? 'sovits') === 'sovits' && (
+              <div className="space-y-2 rounded-lg border border-border bg-secondary/40 p-3 text-xs">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className={sovitsStatus?.online ? 'text-emerald-300 font-medium' : 'text-amber-200/85'}>
+                    {sovitsStatus?.online
+                      ? `🟢 GPT-SoVITS 服务在线 · 已识别 ${sovitsStatus.packs.length} 组声线包（${sovitsStatus.packs.slice(0, 5).join('、') || 'default'}）`
+                      : `⚪ 未检测到本地 9880 端口（双击 F:\\GPT-SoVITS\\start-dungeon-tts.bat 启动；当前自动回退在线女声）`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void checkSovits(local.ttsEndpoint, local.sovitsVoicesDir)}
+                    className="text-primary hover:underline shrink-0 ml-2"
+                  >
+                    刷新检测
+                  </button>
+                </div>
+                <p className="text-[11px] text-muted-foreground/85">
+                  {(local.grokApiKey?.trim() || sovitsStatus?.hasEnvGrokKey)
+                    ? '✨ 日译通道：已就绪（Grok 4.3 角色口癖级 R18 台本日译 + 内存缓存）'
+                    : '💡 日译通道：当前使用免 Key 极速日译兜底（在「文字模型」填入 Grok API Key 可解锁角色口癖级黄油日译）'}
+                </p>
+                <input
+                  value={local.ttsEndpoint ?? 'http://127.0.0.1:9880/tts'}
+                  onChange={(e) => update({ ttsEndpoint: e.target.value })}
+                  placeholder="本地 API 地址（默认 http://127.0.0.1:9880/tts）"
+                  className="w-full bg-background border border-border rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-primary font-mono"
+                />
+                <input
+                  value={local.sovitsVoicesDir ?? 'F:\\GPT-SoVITS\\voices'}
+                  onChange={(e) => update({ sovitsVoicesDir: e.target.value })}
+                  placeholder="参考音频根目录（默认 F:\GPT-SoVITS\voices）"
+                  className="w-full bg-background border border-border rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-primary font-mono"
+                />
+              </div>
+            )}
+
+            {(local.ttsMode ?? 'sovits') === 'custom' && (
+              <div className="space-y-2 rounded-lg border border-border bg-secondary/40 p-3 text-xs">
+                <input
+                  value={local.ttsEndpoint ?? ''}
+                  onChange={(e) => update({ ttsEndpoint: e.target.value })}
+                  placeholder="TTS API 地址（如 https://api.fish.audio/v1/tts）"
+                  className="w-full bg-background border border-border rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-primary font-mono"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="password"
+                    value={local.ttsApiKey ?? ''}
+                    onChange={(e) => update({ ttsApiKey: e.target.value })}
+                    placeholder="API Key（可选）"
+                    className="w-full bg-background border border-border rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-primary font-mono"
+                  />
+                  <input
+                    value={local.ttsVoice ?? ''}
+                    onChange={(e) => update({ ttsVoice: e.target.value })}
+                    placeholder="音色 / Reference ID（可选）"
+                    className="w-full bg-background border border-border rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-primary font-mono"
+                  />
+                </div>
+              </div>
+            )}
           </>
         ) : (
           <>

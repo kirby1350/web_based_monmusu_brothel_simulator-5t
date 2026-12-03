@@ -68,6 +68,18 @@ export function getSettings(): AppSettings {
     if (!VALID_TENSORART_MODELS.includes(merged.tensorartModel)) merged.tensorartModel = 'wai_nsfw_v16'
     if (merged.proseStyle !== 'standard' && merged.proseStyle !== 'dense') merged.proseStyle = 'standard'
     if (typeof merged.proseGuard !== 'boolean') merged.proseGuard = true
+    if (typeof merged.soundMuted !== 'boolean') merged.soundMuted = false
+    if (typeof merged.sfxVolume !== 'number' || !Number.isFinite(merged.sfxVolume)) merged.sfxVolume = 0.45
+    if (typeof merged.ttsAutoRead !== 'boolean') merged.ttsAutoRead = false
+    if (!['sovits', 'edge', 'browser', 'custom'].includes(merged.ttsMode ?? '')) {
+      merged.ttsMode = 'sovits'
+    }
+    if ((merged.ttsModeVersion ?? 0) < 2) {
+      if (!parsed.ttsMode || parsed.ttsMode === 'edge') merged.ttsMode = 'sovits'
+      if (!merged.ttsEndpoint) merged.ttsEndpoint = 'http://127.0.0.1:9880/tts'
+      if (!merged.sovitsVoicesDir) merged.sovitsVoicesDir = 'F:\\GPT-SoVITS\\voices'
+      merged.ttsModeVersion = 2
+    }
     return merged
   } catch {
     return { ...DEFAULT_SETTINGS }

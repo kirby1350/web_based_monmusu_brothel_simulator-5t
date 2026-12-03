@@ -2,8 +2,9 @@
 
 // 调教流程容器：准备向导 → （跳过 | 亲自上场）→ 结算卡
 import { useState } from 'react'
-import { ArrowLeft, Settings } from 'lucide-react'
+import { ArrowLeft, Settings, Volume2, VolumeX } from 'lucide-react'
 import { AppSettings, GameSave, MonstGirl } from '@/lib/types'
+import { playCoinChime } from '@/lib/sound-fx'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { TrainingSetup, type TrainingPlan } from '@/components/session-setup'
@@ -21,14 +22,16 @@ type Phase =
   | { kind: 'scene'; plan: TrainingPlan }
   | { kind: 'result'; mode: 'skip' | 'live'; before: MonstGirl; result: TrainingResult; incident?: string }
 
-export function TrainingFlow({ save, settings, onSaveChange, onBack, onOpenSettings }: {
+export function TrainingFlow({ save, settings, onSaveChange, onBack, onOpenSettings, onToggleMute }: {
   save: GameSave; settings: AppSettings; onSaveChange: (s: GameSave) => void; onBack: () => void
   /** 设置抽屉是覆盖层：打开/关闭不卸载本页，进行中的调教状态不丢 */
   onOpenSettings?: () => void
+  onToggleMute?: () => void
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'setup' })
   const settle = (plan: TrainingPlan, mode: 'skip' | 'live', result: TrainingResult) => {
     if (!result.ok) return
+    playCoinChime(settings)
     const next = applyTrainingToSave(save, result, plan.direction === 'sculpt' ? plan.potionId : undefined)
     const inc = next.girls.find((g) => g.id === result.girl.id)?.incident
     onSaveChange(next)
@@ -44,6 +47,11 @@ export function TrainingFlow({ save, settings, onSaveChange, onBack, onOpenSetti
         <h1 className="text-sm font-bold gold-text">调教{phase.kind !== 'setup' && phase.kind === 'scene' && phase.plan.scene ? ` · ${getScene(phase.plan.scene)!.name}` : ''}</h1>
         <Badge variant="secondary" className="text-[10px] h-5 px-2">{label}</Badge>
         <span className="flex-1" />
+        {onToggleMute && (
+          <Button variant="ghost" size="icon" className="w-7 h-7" onClick={onToggleMute} title={settings.soundMuted ? '取消静音' : '全局静音'} aria-label={settings.soundMuted ? '取消静音' : '全局静音'}>
+            {settings.soundMuted ? <VolumeX className="w-4 h-4 text-muted-foreground" /> : <Volume2 className="w-4 h-4 text-foreground/80" />}
+          </Button>
+        )}
         {onOpenSettings && (
           <Button variant="ghost" size="icon" className="w-7 h-7" onClick={onOpenSettings} aria-label="设置" data-testid="btn-settings-inline">
             <Settings className="w-4 h-4" />

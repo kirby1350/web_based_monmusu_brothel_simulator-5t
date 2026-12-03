@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import { GIFT_OPTIONS } from '@/lib/hub-logic'
 import { recordQuote } from '@/lib/girl-memory'
+import { playCoinChime } from '@/lib/sound-fx'
 
 interface InteractionPanelProps {
   girl: MonstGirl
@@ -91,6 +92,7 @@ export function InteractionPanel({ girl, player, settings, onClose, onGirlUpdate
   const handleGift = (index: number) => {
     const msg = onGift(index)
     if (msg) {
+      playCoinChime(settings)
       setGiftFeedback(msg)
       setTimeout(() => setGiftFeedback(''), 3000)
     }
@@ -231,6 +233,8 @@ export function InteractionPanel({ girl, player, settings, onClose, onGirlUpdate
                     messages={messages}
                     onMessagesChange={setMessages}
                     settings={settings}
+                    girls={[girl]}
+                    guestName={player.name}
                     turnSuffix={lengthReminder('chat')}
                     replyMax={REPLY_LENGTH.max}
                     className="flex-1 min-h-0"

@@ -24,6 +24,7 @@ import { toast } from 'sonner'
 import { termsChange } from '@/lib/terms'
 import { mmTerms } from '@/lib/terms-mm'
 import { setCheat, freeLimits } from '@/lib/cheat'
+import { stopActiveSpeech } from '@/lib/tts-voice'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -156,6 +157,13 @@ export default function GamePage() {
     saveSettings(updated)
   }
 
+  const handleToggleMute = () => {
+    if (!settings) return
+    const nextMuted = !settings.soundMuted
+    if (nextMuted) stopActiveSpeech()
+    handleSettingsChange({ ...settings, soundMuted: nextMuted })
+  }
+
   if (!loaded || !save || !settings) {
     return (
       <div className="h-screen flex items-center justify-center bg-[oklch(0.07_0.01_260)]">
@@ -186,6 +194,7 @@ export default function GamePage() {
             onSaveChange={handleSaveChange}
             onNavigate={setActiveTab}
             onOpenSettings={() => setSettingsOpen(true)}
+            onToggleMute={handleToggleMute}
             onOpenCheat={() => setCheatOpen(true)}
             newlyPurchasedGirl={newlyPurchasedGirl}
             onNewGirlGreeted={() => setNewlyPurchasedGirl(null)}
@@ -198,10 +207,11 @@ export default function GamePage() {
             onSaveChange={handleSaveChange}
             onBack={() => setActiveTab('hub')}
             onOpenSettings={() => setSettingsOpen(true)}
+            onToggleMute={handleToggleMute}
           />
         )}
         {activeTab === 'training' && (
-          <TrainingFlow save={save} settings={settings} onSaveChange={handleSaveChange} onBack={() => setActiveTab('hub')} onOpenSettings={() => setSettingsOpen(true)} />
+          <TrainingFlow save={save} settings={settings} onSaveChange={handleSaveChange} onBack={() => setActiveTab('hub')} onOpenSettings={() => setSettingsOpen(true)} onToggleMute={handleToggleMute} />
         )}
         {activeTab === 'market' && (
           <MarketHub

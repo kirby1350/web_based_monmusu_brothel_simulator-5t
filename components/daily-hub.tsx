@@ -2,7 +2,7 @@
 
 import { bodyTraitsOf, getBodyTrait, bodyTraitLabel } from '@/lib/body-traits'
 import { useEffect, useState } from 'react'
-import { Settings, Coins, Calendar, Store, Sword, Moon, Zap } from 'lucide-react'
+import { Settings, Coins, Calendar, Store, Sword, Moon, Zap, Volume2, VolumeX } from 'lucide-react'
 import { GameSave, MonstGirl, AppSettings } from '@/lib/types'
 import { ImageDisplay } from '@/components/image-display'
 import { StatePortrait } from '@/components/state-portrait'
@@ -35,6 +35,7 @@ interface DailyHubProps {
   onSaveChange: (save: GameSave) => void
   onNavigate: (tab: GameTab) => void
   onOpenSettings: () => void
+  onToggleMute?: () => void
   /** 作弊模式开着时，顶栏多一个「作弊」入口 */
   onOpenCheat?: () => void
   newlyPurchasedGirl?: MonstGirl | null
@@ -42,7 +43,7 @@ interface DailyHubProps {
 }
 
 
-export function DailyHub({ save, settings, onSaveChange, onNavigate, onOpenSettings, onOpenCheat, newlyPurchasedGirl, onNewGirlGreeted }: DailyHubProps) {
+export function DailyHub({ save, settings, onSaveChange, onNavigate, onOpenSettings, onToggleMute, onOpenCheat, newlyPurchasedGirl, onNewGirlGreeted }: DailyHubProps) {
   const { player, girls } = save
   const [openGirlId, setOpenGirlId] = useState<string | null>(null)
   const [endDayOpen, setEndDayOpen] = useState(false)
@@ -129,12 +130,26 @@ export function DailyHub({ save, settings, onSaveChange, onNavigate, onOpenSetti
         <span className={cn('flex items-center gap-1 text-xs', noActionsLeft ? 'text-rose-400' : 'text-emerald-300')} data-testid="actions">
           <Zap className="w-3.5 h-3.5" />行动 {actionsLeft}/{MAX_ACTIONS_PER_DAY}
         </span>
-        {save.cheat?.enabled && onOpenCheat && (
-          <button className="h-6 px-2 rounded border border-rose-700/80 bg-rose-950/60 text-[10px] font-semibold text-rose-300 hover:bg-rose-900/60" onClick={onOpenCheat} data-testid="hub-cheat">作弊</button>
-        )}
-        <Button variant="ghost" size="icon" className="w-7 h-7" onClick={onOpenSettings}>
-          <Settings className="w-4 h-4" />
-        </Button>
+        <div className="flex items-center gap-1">
+          {save.cheat?.enabled && onOpenCheat && (
+            <button className="h-6 px-2 rounded border border-rose-700/80 bg-rose-950/60 text-[10px] font-semibold text-rose-300 hover:bg-rose-900/60 mr-0.5" onClick={onOpenCheat} data-testid="hub-cheat">作弊</button>
+          )}
+          {onToggleMute && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="w-7 h-7"
+              onClick={onToggleMute}
+              title={settings.soundMuted ? '取消静音' : '全局静音'}
+              aria-label={settings.soundMuted ? '取消静音' : '全局静音'}
+            >
+              {settings.soundMuted ? <VolumeX className="w-4 h-4 text-muted-foreground" /> : <Volume2 className="w-4 h-4 text-foreground/80" />}
+            </Button>
+          )}
+          <Button variant="ghost" size="icon" className="w-7 h-7" onClick={onOpenSettings} aria-label="设置">
+            <Settings className="w-4 h-4" />
+          </Button>
+        </div>
       </header>
 
       {/* 昨日小结（结束今天后弹出，关闭即清空） */}

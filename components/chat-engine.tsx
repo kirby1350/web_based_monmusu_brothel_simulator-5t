@@ -13,12 +13,14 @@ import {
   forwardRef,
   useImperativeHandle,
 } from 'react'
-import { Send, Square } from 'lucide-react'
+import { Send, Square, Volume2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { ChatMessage, AppSettings } from '@/lib/types'
+import { ChatMessage, AppSettings, MonstGirl } from '@/lib/types'
+import type { SpeechBand } from '@/lib/arousal'
 import { stripStatsBlock } from '@/lib/game-engine'
 import { streamChatDeltas } from '@/lib/sse'
+import { cleanDialogueForSpeech, pickSpeakerGirl, speakDialogueLine, stopActiveSpeech } from '@/lib/tts-voice'
 import { cn } from '@/lib/utils'
 
 export interface SendOpts {
@@ -60,12 +62,88 @@ interface ChatEngineProps {
   trailerNames?: string[]
   /** 当前步骤索引（供重油质检护栏判定目标篇幅档） */
   guardStepIndex?: number | null
+  /** 在场魔物娘列表（用于在台词旁渲染 🔊 角色专属声线朗读按钮与智能识别说话人） */
+  girls?: MonstGirl[]
+  /** 各魔物娘当前兴奋说话档位（决定参考音使用 pure / shaken / climax 三档中的哪一档） */
+  bands?: Record<string, SpeechBand>
+  /** 在场男性客人或调教者名字（用于过滤明显由男方说出的引号台词，避免误挂女声按钮） */
+  guestName?: string
 }
 
 const QUOTE_SPLIT_RE = /([「『“][^」』”\n]*[」』”])/g
 
-/** 将助手长文按自然段拆分，并对「……」/“……”角色台词做暖粉高亮，大幅降低重油长文阅读疲劳 */
-function FormattedAssistantProse({ text, streamingCursor }: { text: string; streamingCursor?: boolean }) {
+function isLikelyMaleGuestQuote(paragraph: string, quoteOffset: number, guestName?: string, girls?: MonstGirl[]): boolean {
+  const before = paragraph.slice(Math.max(0, quoteOffset - 22), quoteOffset)
+  if (!before) return false
+  const hasGirlNear = (girls ?? []).some((g) => g.name && before.includes(g.name)) || before.includes('她')
+  if (hasGirlNear) return false
+  if (guestName && before.includes(guestName)) return true
+  return /他[^她]{0,10}[说道笑喘吼问骂哼][:：]?$/.test(before)
+}
+
+function DialogueQuoteSpan({
+  quote,
+  speaker,
+  band,
+  settings,
+  showSpeakerBtn,
+}: {
+  quote: string
+  speaker?: MonstGirl
+  band?: SpeechBand
+  settings: AppSettings
+  showSpeakerBtn: boolean
+}) {
+  const [playing, setPlaying] = useState(false)
+  return (
+    <span className="dialogue-quote">
+      {quote}
+      {showSpeakerBtn && (
+        <button
+          type="button"
+          data-testid="tts-quote-btn"
+          title={speaker ? `朗读 ${speaker.name} 的台词` : '朗读台词'}
+          aria-label={speaker ? `朗读 ${speaker.name} 的台词` : '朗读台词'}
+          onClick={(e) => {
+            e.stopPropagation()
+            void speakDialogueLine(quote, {
+              girl: speaker,
+              band,
+              pleasure: speaker?.lewdness ?? 0,
+              settings,
+              onStateChange: setPlaying,
+            })
+          }}
+          className={cn(
+            'inline-flex items-center justify-center align-middle ml-1 rounded px-1 py-0.5 text-[11px] transition-colors select-none',
+            playing
+              ? 'bg-pink-500/25 text-pink-200 border border-pink-400/50 animate-pulse'
+              : 'text-pink-300/65 hover:text-pink-200 hover:bg-pink-500/15',
+          )}
+        >
+          <Volume2 className="w-3 h-3" />
+        </button>
+      )}
+    </span>
+  )
+}
+
+/** 将助手长文按自然段拆分，并对「……」/“……”角色台词做暖粉高亮与一键声优配音朗读 */
+function FormattedAssistantProse({
+  text,
+  streamingCursor,
+  girls,
+  bands,
+  guestName,
+  settings,
+}: {
+  text: string
+  streamingCursor?: boolean
+  girls?: MonstGirl[]
+  bands?: Record<string, SpeechBand>
+  guestName?: string
+  settings: AppSettings
+}) {
   const paras = text.split(/\n{2,}|\n/).map((p) => p.trim()).filter(Boolean)
   if (paras.length === 0) {
     return streamingCursor ? <span className="inline-block w-1 h-4 bg-primary/70 animate-pulse align-middle" /> : null
@@ -75,15 +153,28 @@ function FormattedAssistantProse({ text, streamingCursor }: { text: string; stre
       {paras.map((p, idx) => {
         const parts = p.split(QUOTE_SPLIT_RE)
         const isLast = idx === paras.length - 1
+        let cursorOffset = 0
         return (
           <p key={idx} className="leading-[1.85] break-words">
-            {parts.map((seg, j) =>
-              j % 2 === 1 ? (
-                <span key={j} className="dialogue-quote">{seg}</span>
-              ) : (
-                <span key={j}>{seg}</span>
-              ),
-            )}
+            {parts.map((seg, j) => {
+              const segOffset = cursorOffset
+              cursorOffset += seg.length
+              if (j % 2 === 1) {
+                const speakable = !streamingCursor && cleanDialogueForSpeech(seg).length >= 2 && !isLikelyMaleGuestQuote(p, segOffset, guestName, girls)
+                const speaker = pickSpeakerGirl(girls, p, segOffset)
+                return (
+                  <DialogueQuoteSpan
+                    key={j}
+                    quote={seg}
+                    speaker={speaker}
+                    band={speaker ? bands?.[speaker.id] : undefined}
+                    settings={settings}
+                    showSpeakerBtn={speakable}
+                  />
+                )
+              }
+              return <span key={j}>{seg}</span>
+            })}
             {isLast && streamingCursor && (
               <span className="inline-block w-1 h-4 bg-primary/70 animate-pulse ml-0.5 align-middle" />
             )}
@@ -115,6 +206,9 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
       prepareReply,
       trailerNames,
       guardStepIndex = null,
+      girls,
+      bands,
+      guestName,
     },
     ref
   ) {
@@ -123,6 +217,8 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
     const [streamingText, setStreamingText] = useState('')
     const bottomRef = useRef<HTMLDivElement>(null)
     const abortRef = useRef<AbortController | null>(null)
+
+    useEffect(() => () => stopActiveSpeech(), [])
 
     useEffect(() => {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -241,6 +337,28 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
             onMessagesChange([...next, assistantMsg])
             onStreamComplete?.(clean)
             onRawStreamComplete?.(stored)  // raw contains <!--STATS:...-->
+            if (settings.ttsAutoRead && !settings.soundMuted && !opts?.hidden) {
+              const paras = clean.split(/\n{2,}|\n/).map((p) => p.trim()).filter(Boolean)
+              outer: for (const p of paras) {
+                const parts = p.split(QUOTE_SPLIT_RE)
+                let off = 0
+                for (let j = 0; j < parts.length; j++) {
+                  const seg = parts[j]
+                  const segOff = off
+                  off += seg.length
+                  if (j % 2 === 1 && cleanDialogueForSpeech(seg).length >= 2 && !isLikelyMaleGuestQuote(p, segOff, guestName, girls)) {
+                    const speaker = pickSpeakerGirl(girls, p, segOff)
+                    void speakDialogueLine(seg, {
+                      girl: speaker,
+                      band: speaker ? bands?.[speaker.id] : undefined,
+                      pleasure: speaker?.lewdness ?? 0,
+                      settings,
+                    })
+                    break outer
+                  }
+                }
+              }
+            }
           } else if (opts?.fallback) {
             onMessagesChange([...next, { role: 'assistant', content: opts.fallback }])
             onRawStreamComplete?.('')
@@ -332,6 +450,10 @@ export const ChatEngine = forwardRef<ChatEngineHandle, ChatEngineProps>(
                     <FormattedAssistantProse
                       text={stripStatsBlock(msg.content)}
                       streamingCursor={streaming && i === allMessages.filter((m) => m.role !== 'system').length - 1}
+                      girls={girls}
+                      bands={bands}
+                      guestName={guestName}
+                      settings={settings}
                     />
                     {msg.badges && msg.badges.length > 0 && (
                       <div className="mt-2.5 pt-2 border-t border-border/40 flex flex-wrap gap-1.5" data-testid="turn-feedback-badges">

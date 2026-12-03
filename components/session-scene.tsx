@@ -45,6 +45,7 @@ import { mmTerms, mmBodyTerms, mmTermsLine, corruptionOf, termCommandsFor, apply
 import { CORRUPT_TIERS, corruptTierOf, type TermsState } from '@/lib/terms'
 import { buildCraftBlock, presetFlowRace, playStepOf, skillCraftLine } from '@/lib/play-prompts'
 import { divisionBlock, partnerRole } from '@/lib/multi-prompts'
+import { playChainLatch, playClimaxBurst, playHeartPulse } from '@/lib/sound-fx'
 
 export interface SceneOutcome {
   state: LiveState
@@ -154,8 +155,19 @@ function LiveStageSidebar({
         <StatePortrait
           girl={activeGirl}
           stateOpts={{ band: activeBand, stepIndex, day }}
-          className="w-full h-full"
+          className={cn(
+            'w-full h-full',
+            activeBand === '高潮' || activeBand === '临界' || activeBand === '慌乱'
+              ? 'portrait-breathe-heavy'
+              : 'portrait-breathe-calm',
+          )}
         />
+        {(activeBand === '慌乱' || activeBand === '临界' || activeBand === '高潮') && (
+          <div className="pointer-events-none absolute inset-0 estrus-vignette" />
+        )}
+        {heat?.justClimaxed.includes(activeGirl.id) && (
+          <div key={`flash-${activeGirl.id}-${heat.girls[activeGirl.id]?.climaxes ?? 0}`} className="pointer-events-none absolute inset-0 climax-flash-pulse" />
+        )}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
         <span className="absolute top-2 left-2 rounded-md bg-black/70 border border-white/10 px-1.5 py-0.5 text-[10px] text-foreground/90">
           {activeGirl.race}
@@ -394,19 +406,28 @@ export function SessionScene({ player, plan, wardrobe, settings, onFinish, onRem
         const satDiff = afterPreview.satisfaction - pre.sat
         if (satDiff !== 0) badges.push(`满意度 ${satDiff > 0 ? `+${satDiff}` : satDiff}`)
         if (pre.topic) badges.push('切中喜好')
+        let anyClimax = false
+        let anyCritical = false
         for (const g of cast) {
           const h = updatedLive.heat?.girls[g.id]
           if (!h) continue
           if (h.climaxes > (pre.girlClimaxes[g.id] ?? 0)) {
             badges.push(`✦ ${g.name}绝顶！`)
+            anyClimax = true
           } else {
             const nb = speechBand(h, updatedLive.heat?.justClimaxed.includes(g.id))
-            if (nb !== pre.bands[g.id]) badges.push(`${cast.length > 1 ? g.name : '状态'}「${nb}」`)
+            if (nb !== pre.bands[g.id]) {
+              badges.push(`${cast.length > 1 ? g.name : '状态'}「${nb}」`)
+              if (nb === '临界') anyCritical = true
+            }
           }
         }
         if ((updatedLive.heat?.guest.climaxes ?? 0) > pre.guestClimaxes) {
           badges.push(`✦ ${guest.name}释放`)
+          anyClimax = true
         }
+        if (anyClimax) playClimaxBurst(settings)
+        else if (anyCritical) playHeartPulse(settings)
       }
       if (primaryDelta.staminaDelta < 0) badges.push(`体力 ${primaryDelta.staminaDelta}`)
       attachBadgesToLastAssistant(setMessages, badges)
@@ -619,7 +640,7 @@ export function SessionScene({ player, plan, wardrobe, settings, onFinish, onRem
           <div className="flex flex-wrap gap-1.5">
             {playOpts.map((p) => (
               <button key={p.id} className="rounded-md border border-border pl-1 pr-2 py-0.5 text-[11px] hover:border-amber-400/60 inline-flex items-center gap-1"
-                onClick={() => { setLive((s) => insertPlay(plan, s, p.id)); setInsertedAt((m) => ({ ...m, [p.id]: live.stepIndex })); setPanel('none') }}><ItemIcon src={playIconPath(p.id)} name={p.name} size={18} />{p.name}</button>
+                onClick={() => { playChainLatch(settings); setLive((s) => insertPlay(plan, s, p.id)); setInsertedAt((m) => ({ ...m, [p.id]: live.stepIndex })); setPanel('none') }}><ItemIcon src={playIconPath(p.id)} name={p.name} size={18} />{p.name}</button>
             ))}
           </div>
         )}
@@ -627,7 +648,7 @@ export function SessionScene({ player, plan, wardrobe, settings, onFinish, onRem
           <div className="flex flex-wrap gap-1.5 items-center">
             {outfitOpts.flatMap((o) => stockingOpts.map((x) => ({ o, x }))).filter(({ o, x }) => o.id !== live.outfit || x.id !== live.stockings).map(({ o, x }) => (
               <button key={o.id + x.id} className="rounded-md border border-border px-2 py-0.5 text-[11px] hover:border-amber-400/60"
-                onClick={() => { setLive((s) => changeOutfit(s, o.id as OutfitId, x.id as StockingId)); setPanel('none') }}>
+                onClick={() => { playChainLatch(settings); setLive((s) => changeOutfit(s, o.id as OutfitId, x.id as StockingId)); setPanel('none') }}>
                 {o.name}{x.id !== 'none' ? ' + ' + x.name : ''}{guest.prefOutfit && (o.pref === guest.prefOutfit || x.pref === guest.prefOutfit) ? ' · 对口' : ''}
               </button>
             ))}
@@ -652,7 +673,7 @@ export function SessionScene({ player, plan, wardrobe, settings, onFinish, onRem
         )}
         <div className="flex-1 flex flex-col min-h-0 min-w-0">
           <ChatEngine ref={chatRef} systemPrompt={systemPrompt} recap={recap} messages={messages} onMessagesChange={setMessages} onRememberUser={onRemember}
-            settings={settings} replyMax={replyMax} prepareReply={prepareReply} guardStepIndex={live.stepIndex} turnSuffix={lengthReminder('service', settings.proseStyle) + nextNote + '\n' + cast.map((g) => mmTermsLine(g, { band: castBands[g.id] })).join('\n') + dialogueTurnHint(cast, { bands: castBands, stepIndex: live.stepIndex })} onRawStreamComplete={handleRawReply} trailerNames={cast.map((g) => g.name)} showInput={false} className="flex-1 min-h-0" />
+            settings={settings} girls={cast} bands={castBands} guestName={guest.name} replyMax={replyMax} prepareReply={prepareReply} guardStepIndex={live.stepIndex} turnSuffix={lengthReminder('service', settings.proseStyle) + nextNote + '\n' + cast.map((g) => mmTermsLine(g, { band: castBands[g.id] })).join('\n') + dialogueTurnHint(cast, { bands: castBands, stepIndex: live.stepIndex, input: pending?.text ?? inputValue })} onRawStreamComplete={handleRawReply} trailerNames={cast.map((g) => g.name)} showInput={false} className="flex-1 min-h-0" />
           <SuggestionBar suggestions={shownSuggestions} onSelect={(t) => setInputValue(t)} />
           <div className="border-t border-border px-3 pb-3 pt-2 flex gap-2 items-end">
             <textarea value={inputValue} onChange={(e) => setInputValue(e.target.value)} data-testid="scene-input"
@@ -848,9 +869,13 @@ export function TrainingScene({
     if (curHeat) {
       if (curHeat.climaxes > (pre?.climaxes ?? 0)) {
         badges.push(`✦ ${girl.name}绝顶！`)
+        playClimaxBurst(settings)
       } else {
         const curBand = speechBand(curHeat, heatRef.current.justClimaxed.includes(girl.id))
-        if (pre && curBand !== pre.band) badges.push(`状态「${curBand}」`)
+        if (pre && curBand !== pre.band) {
+          badges.push(`状态「${curBand}」`)
+          if (curBand === '临界') playHeartPulse(settings)
+        }
       }
     }
     if (pre?.hitShadow) badges.push('触及阴影')
@@ -996,7 +1021,7 @@ export function TrainingScene({
               const disp = propDisplay(id)
               return (
                 <button key={id} className="rounded-md border border-border pl-1 pr-2 py-0.5 text-[11px] hover:border-amber-400/60 inline-flex items-center gap-1"
-                  onClick={() => { setLiveProps((prev) => [...prev, id]); setPropPanelOpen(false) }}>
+                  onClick={() => { playChainLatch(settings); setLiveProps((prev) => [...prev, id]); setPropPanelOpen(false) }}>
                   <ItemIcon src={disp.icon} name={disp.name} size={18} />{disp.name}
                 </button>
               )
@@ -1022,7 +1047,7 @@ export function TrainingScene({
         )}
         <div className="flex-1 flex flex-col min-h-0 min-w-0">
           <ChatEngine ref={chatRef} systemPrompt={systemPrompt} recap={recap} messages={messages} onMessagesChange={setMessages} onRememberUser={onRemember}
-            settings={settings} replyMax={replyMax} prepareReply={prepareReply} guardStepIndex={trainPhase} turnSuffix={lengthReminder('training', settings.proseStyle) + nextNote + '\n' + mmTermsLine(girl, { band: trainBand, day }) + dialogueTurnHint([girl], { bands: trainBands, stepIndex: trainPhase })} onRawStreamComplete={onRaw} trailerNames={[girl.name]} showInput={false} className="flex-1 min-h-0" />
+            settings={settings} girls={[girl]} bands={trainBands} guestName={player.name} replyMax={replyMax} prepareReply={prepareReply} guardStepIndex={trainPhase} turnSuffix={lengthReminder('training', settings.proseStyle) + nextNote + '\n' + mmTermsLine(girl, { band: trainBand, day }) + dialogueTurnHint([girl], { bands: trainBands, stepIndex: trainPhase, input: pending?.text ?? inputValue })} onRawStreamComplete={onRaw} trailerNames={[girl.name]} showInput={false} className="flex-1 min-h-0" />
           <SuggestionBar suggestions={shownSuggestions} onSelect={(t) => setInputValue(t)} />
           <div className="border-t border-border px-3 pb-3 pt-2 flex gap-2 items-end">
             <textarea value={inputValue} onChange={(e) => setInputValue(e.target.value)}
